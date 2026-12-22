@@ -1,0 +1,18 @@
+region = "replace-with-home-region"
+compartment_id = "replace-with-compartment-ocid"
+public_key_path = "~/.ssh/id_ed25519.pub"
+admin_ipv4 = "192.0.2.10" # Replace with laptop egress IP. Set null after enrollment.
+hosts = {
+  sessions = {
+    ad = "replace-with-availability-domain"
+    shape = "VM.Standard.E2.1.Micro" # amd64, capacity test only
+    disk_gb = 80
+  }
+  apps = {
+    ad = "replace-with-availability-domain"
+    shape = "VM.Standard.A1.Flex" # arm64
+    ocpus = 2
+    ram_gb = 8
+    disk_gb = 100
+  }
+}

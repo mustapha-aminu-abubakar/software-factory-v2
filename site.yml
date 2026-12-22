@@ -13,6 +13,7 @@
           - hostvars[groups.sessions[0]].ansible_facts.machine_id != hostvars[groups.apps[0]].ansible_facts.machine_id
           - ansible_facts.distribution == 'Ubuntu'
           - ansible_facts.architecture in ['aarch64', 'x86_64']
+          - expected_arch is not defined or expected_arch == ({'aarch64':'arm64', 'x86_64':'amd64'}[ansible_facts.architecture])
     - name: Install prerequisites
       ansible.builtin.apt:
         name: [curl, ca-certificates, git, unzip, acl]

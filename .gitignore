@@ -2,3 +2,9 @@ hosts.ini
 .env*
 *.pem
 *.retry
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+inventory.generated.ini
+crash.log
