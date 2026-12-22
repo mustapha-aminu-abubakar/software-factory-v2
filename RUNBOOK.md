@@ -35,7 +35,8 @@ Claim the first Coolify administrator at http://127.0.0.1:18000 immediately. Dis
 read -rsp 'Coolify token ' token
 coolify context add factory http://127.0.0.1:18000 "$token"
 unset token
-coolify context verify factory
+coolify context use factory
+coolify context verify
 ```
 
 Protect the CLI configuration. The local endpoint needs the tunnel whenever you use it.
