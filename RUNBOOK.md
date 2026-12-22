@@ -57,7 +57,7 @@ Point each app or demo A record at the app VM. Add AAAA only with working IPv6. 
 
 ## Optional T3 webhook
 
-Tailscale alone cannot accept public GitHub deliveries. Enable T3 Connect for the cloud environment only if comfortable with that external route. Create a scheduled task with On webhook, a fresh thread and read-only permissions. Keep offline buffering off initially. Store the generated URL as a secret. Select only the relevant event at the source and use available authentication and filters. If sender identity cannot be verified, keep implementation manual. Never give a webhook deployment authority.
+Tailscale alone cannot accept public GitHub deliveries. Enable T3 Connect for the cloud environment only if comfortable with that external route. Create a scheduled task with On webhook, a fresh thread and read-only permissions. Keep offline buffering off initially. Store the generated URL as a secret. Select only the relevant event at the source and require signature verification with a shared GitHub secret, application/json, x-hub-signature-256, hex and the sha256= prefix. Reject unsigned requests and test with a deliberately wrong secret before enabling live deliveries. If sender identity cannot be verified, keep implementation manual. Never give a webhook deployment authority.
 
 Suggested prompt for a CI completion event
 
