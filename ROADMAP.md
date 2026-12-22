@@ -1,5 +1,7 @@
 # Software factory v2 implementation roadmap
 
+Follow the [hands-on learning guide](LEARNING.md) alongside each milestone. Use the same acceptance evidence for the build and the exercises.
+
 **M0–M3 deliver the MVP.** Prove the complete workflow in the separate, maintained factory-reference repository. Then use one real personal application to guide M4–M6. Milestones describe outcomes. The current OpenTofu and Ansible entry points address both machines together, so initial host setup overlaps M1 and M3.
 
 ## MVP acceptance test
