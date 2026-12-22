@@ -21,8 +21,22 @@ Check the home region, existing allocations and the actual tenancy entitlement. 
 4. Only the owner merges and approves deployments. On explicit request, deploy a passing commit to a temporary Coolify resource on the same Oracle VM as client demos. Share supporting services among previews only. Follow the [preview runbook](RUNBOOK.md#on-demand-previews) for data isolation and cleanup.
 5. For client demos, approve the final revision separately and rebuild in Coolify. Keep public application domains on Oracle. Smoke-test HTTPS and rehearse rollback.
 
-Use direct T3 integrations for delegation, review, repair, Slack and read-only incident investigation. Correlate PostHog errors with OpenTelemetry traces and logs in Grafana Cloud. Sample noisy data and monitor ingestion costs. Confirm each sender's verification requirements before enabling webhooks.
+Use direct T3 integrations for delegation, review, repair and read-only incident investigation. Correlate PostHog errors with OpenTelemetry traces and logs in Grafana Cloud. Sample noisy data and monitor ingestion costs. Confirm each sender's verification requirements before enabling webhooks.
 
 ## Implementation status
 
 Start with [OpenTofu and just](SETUP.md). Follow the [runbook](RUNBOOK.md) on a disposable project first. The Ansible bootstrap targets two existing Ubuntu machines. It installs Tailscale, T3 and Coolify. Credentials, project tooling, integrations, telemetry and preview automation remain setup work. The CI template assumes npm and Playwright. Validate laptop disconnect, failed CI, preview cleanup and rollback before migrating real projects.
+
+## Mobile operations
+
+Use T3 Code Mobile for cloud sessions, delegation and clarification. Use GitHub Mobile for the durable issue and PR record, review requests, CI results and owner merges. Grafana Cloud handles infrastructure and service alerts. PostHog handles application errors and user impact. Keep the original alert linked to any investigation. The owner still approves every deployment.
+
+Before unattended use, disconnect the laptop, confirm mobile access to a cloud thread, receive a test PR review request and trigger one synthetic alert per monitoring service. Verify delivery on the phone. Keep provider alerts independent of agent availability. Mobile access and alert destinations require setup and testing.
+
+## Operating constraints
+
+- Target $0 infrastructure spend. Only frontier AI tokens are exempt. Check eligibility and overage controls before enabling services. If charges cannot be prevented, leave the integration disabled. Use native warnings and manual intervention first. Defer automatic fallback.
+- Plan for SOPS with age for infrastructure secrets. Back up the private key in the owner's password manager. Keep plaintext secrets and OpenTofu state outside Git.
+- Plan encrypted Restic backups to Cloudflare R2, native Coolify database backups and Oracle volume backups before significant changes. Check available free capacity first. Exclude disposable previews and test restores.
+
+These operational policies are documented here. The bootstrap does not configure alerts, spending controls, encryption or backups.
