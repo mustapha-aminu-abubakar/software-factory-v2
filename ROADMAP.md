@@ -1,4 +1,16 @@
-# Software factory v2 implementation roadmap
+# Software Factory v2 implementation plan
+
+[Blueprint and 30 decisions](BLUEPRINT.md) · [Setup](SETUP.md) · [Operations](RUNBOOK.md)
+
+**Starting point — M0, before live provisioning.** The repository contains working files and proposed operating procedures. No milestone has passed its live acceptance checks. Complete the exit test before moving to the next milestone.
+
+| Workstream | Current evidence | Outstanding proof |
+|---|---|---|
+| Infrastructure | OpenTofu validation and two mocked architecture plans passed locally. | Account-specific plan, real provisioning, billing and resource capacity. |
+| Host configuration | Ansible syntax checked. Skill sync preview, copy and repeat tested locally. | Both hosts, native T3 discovery, remote access and provider authentication. |
+| Automation | CI caller, shared npm workflow, review skill, diagnosis prompt and Dependabot configuration exist. | Published repositories, stack-specific CI, signed triggers, autonomy limits and approved release. |
+| Reference application | Separate design and acceptance scenarios exist. | Build a minimal application and exercise the scenarios. |
+| Operations | Preview isolation, secrets, monitoring and recovery procedures are planned. | Configure each service, verify alerts, restore data and measure outcomes. |
 
 Follow the [hands-on learning guide](LEARNING.md) alongside each milestone. Use the same acceptance evidence for the build and the exercises.
 
@@ -15,10 +27,15 @@ Start with a small user-visible change in factory-reference. Use synthetic data 
 - [ ] Merge personally. Check the resulting release revision, approve deployment separately and verify the live SHA and HTTPS behavior.
 - [ ] Remove the preview and its scoped data. Rehearse rollback and confirm the demo remains available. Check that non-AI charges stayed at zero.
 
+## Working agreement for every milestone
+
+Use one GitHub issue per outcome. Mustapha predicts behavior and reviews consequential choices. Agents can draft configuration, repeat proven patterns and prepare test evidence. Record the result, how to reverse it and one lesson learned. Follow the [success review](BLUEPRINT.md#how-to-judge-success) at each exit. If blocked, record the missing evidence and continue independent work.
+
 ## M0 — Foundation
 
 **Available:** [setup instructions](SETUP.md), Oracle configuration, mock architecture tests, Ansible bootstrap, Just commands and skill sync.
 
+- [ ] Start with a read-only inventory of the Oracle home region, unused free capacity, quotas and existing network ranges. Draw the intended public HTTPS path and private administration path. Compare both with the OpenTofu rules before applying anything.
 - [ ] Check tenancy capacity, supported shapes and ARM image availability. Verify free eligibility and overage controls for CI, webhook delivery and hosting. Stop and notify the owner if a required service risks billing. No paid fallback.
 - [ ] Configure SOPS and age, back up the private key in the password manager and recover an encrypted test value. Keep plaintext and OpenTofu state outside Git. Add a documented state recovery procedure.
 - [ ] Run `just init`, `just check` and `just plan`. Inspect ingress, both architectures, storage and resource replacements before provisioning.
@@ -34,6 +51,10 @@ Start with a small user-visible change in factory-reference. Use synthetic data 
 **Exit:** A cloud change survives disconnection, can be inspected remotely and reaches a branch without access to deployment secrets.
 
 ## M2 — Automated development
+
+- [ ] Establish a green baseline in the separate factory-reference repository. Choose the simplest backend that supports a form, persistence and two fictional submission paths. Build a health check, migration, deterministic fixtures, Docker build and Playwright journey. Stub matching and storage for CI. Use private synthetic data only. Real model selection and public launch are outside factory acceptance.
+- [ ] Apply the [base guidance](templates/applications/base/AGENTS.md). Keep the baseline on main. For the first offline change, add an optional case description, verify existing records survive and deliberately exercise a failing browser check on a test branch.
+- [ ] Define the owner authorization event and confirm branch protections before granting write access. Use the [webhook pilot](RUNBOOK.md#t3-webhook-pilot) in read-only mode first. A manual substitute does not pass the asynchronous automation check.
 
 - [ ] Verify a small PR targets main directly. After owner merge, retire its temporary worktree in T3 and confirm other active worktrees remain intact.
 
@@ -52,6 +73,10 @@ Start with a small user-visible change in factory-reference. Use synthetic data 
 **Exit:** All MVP checks pass. Select a personal application with a real backlog and a low-risk first change. Keep client workloads out of the pilot.
 
 ## M4–M6 — Improve the factory using the personal application
+
+- [ ] **M4:** Choose a reversible change on a real personal project. Capture the time spent by the owner, collect sanitized error evidence, follow the trace and verify the alert is delivered independently of T3. Keep incident work read-only.
+- [ ] **M5:** Inventory irreplaceable data. Measure backup size and available storage before scheduling jobs. Recover infrastructure state, a database and a representative file in isolation. Record recovery time, data age and remaining manual steps. Test notifications before exhaustion.
+- [ ] **M6:** Compare owner effort, elapsed time and rework with the reference run. Independently diagnose a network or configuration failure. Turn a repeated pattern into a template or runbook only if the evidence warrants it. Keep manual quota handling until a separate decision authorizes fallback.
 
 | Milestone | Work | Exit evidence |
 |---|---|---|
