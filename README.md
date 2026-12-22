@@ -6,7 +6,7 @@ Run one supervised change from a GitHub issue to a client demo while the laptop 
 |---|---|---|
 | Laptop | Plan in T3, delegate, review PRs, manage releases with Coolify CLI | Owner credentials stay here |
 | Oracle Free Tier session VM | Persistent T3 service, provider CLIs, working copies and worktrees | Private via Tailscale, no deployment credentials |
-| GitHub Actions + InstaBox | Build PR head, run integration and Playwright tests | Disposable runner, synthetic data, read-only checkout |
+| GitHub Actions + InstaBox | Build PR merge revision, run integration and Playwright tests | Disposable runner, synthetic data, read-only checkout |
 | Oracle Free Tier application VM | Coolify rebuilds approved source for on-demand previews, persistent client demos and hosted apps | Public app domains, private administration |
 
 ## Capacity check before provisioning
@@ -40,3 +40,14 @@ Before unattended use, disconnect the laptop, confirm mobile access to a cloud t
 - Plan encrypted Restic backups to Cloudflare R2, native Coolify database backups and Oracle volume backups before significant changes. Check available free capacity first. Exclude disposable previews and test restores.
 
 These operational policies are documented here. The bootstrap does not configure alerts, spending controls, encryption or backups.
+
+## Repository boundaries
+
+This repository owns the shared engineering tools. Each application has its own source, issue tracker, release history and runtime configuration.
+
+- infrastructure/oracle, site.yml and justfile provision and configure the hosts.
+- agents/skills contains portable review instructions. automations/t3 contains prompts for manual setup.
+- .github/workflows/application-ci.yml defines shared npm and Playwright checks. See [CI setup](RUNBOOK.md#ci-and-deployment) before copying templates/ci.yml into an application.
+- templates/applications/base contains starter instructions. Copy them into a new application and fill in its commands and boundaries. Keep project-specific edits there.
+
+The workflow caller is a sample. It requires a published factory revision. No template or skill is installed automatically.
