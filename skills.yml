@@ -10,9 +10,22 @@
       ansible.builtin.file:
         path: "{{ skills_dir }}"
         state: directory
-    - name: Copy factory-owned skill files without pruning other skills
+    - name: List factory files on the controller
+      ansible.builtin.find:
+        paths: "{{ playbook_dir }}/agents/skills"
+        recurse: true
+        file_type: file
+      delegate_to: localhost
+      become: false
+      register: sources
+    - name: Create skill subdirectories
+      ansible.builtin.file:
+        path: "{{ skills_dir }}/{{ item | dirname }}"
+        state: directory
+      loop: "{{ sources.files | map(attribute='path') | map('relpath', playbook_dir + '/agents/skills') | list }}"
+    - name: Copy each factory file without pruning unrelated skills
       ansible.builtin.copy:
-        src: agents/skills/
-        dest: "{{ skills_dir }}/"
+        src: "agents/skills/{{ item }}"
+        dest: "{{ skills_dir }}/{{ item }}"
         mode: preserve
-        local_follow: false
+      loop: "{{ sources.files | map(attribute='path') | map('relpath', playbook_dir + '/agents/skills') | list }}"
