@@ -89,3 +89,11 @@ Pause triggers first. Push useful branches before replacing a session host. Back
 5. On owner request or PR closure, stop the app and workers, remove the temporary resource, routes and dedicated storage, then clean up the exact recorded resources. Preserve the shared pool. Verify the URL is inactive, other previews still work and the client demo remains healthy. Perform cleanup manually until automation is tested. Expiry policy is pending.
 
 Before rollout, rehearse with two disposable IDs and a demo canary. Clean up one ID and verify the remaining records, keys and messages are unchanged.
+
+## Maintenance by exception
+
+Use provider-managed maintenance for covered infrastructure. Check the scope of guest OS and installed software updates separately. During setup, verify each native updater, failure alerts and reboot policy. Keep disruptive migrations and restarts subject to owner coordination.
+
+Dependabot proposes weekly GitHub Actions and OpenTofu updates. Review the first run after publishing. Add application ecosystems in each application repository as manifests appear. The owner merges PRs and approves deployments. Review provider lockfile changes and a fresh plan before applying infrastructure changes.
+
+Intervene on failed updates, unsupported releases, unresolved security alerts, unexpected costs or regressions. Preserve a recovery point before significant changes. Use the reference application to reproduce failures and verify recovery before resuming affected work.
