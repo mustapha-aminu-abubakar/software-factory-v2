@@ -54,7 +54,7 @@ The workflow caller is a sample. It requires a published factory revision. No te
 
 ## Application templates
 
-Start with [the stack-agnostic base](templates/applications/base/README.md). Copy its README.md, AGENTS.md and docs/decisions/template.md into a new application repository. For existing applications, merge relevant guidance by hand to preserve local instructions. The npm and Playwright workflow is optional and lives outside the base.
+Start with [the stack-agnostic base](templates/applications/base/README.md). Copy its README.md, AGENTS.md and docs/ (including the ADR and specification templates) into a new application repository. For existing applications, merge relevant guidance by hand to preserve local instructions. The npm and Playwright workflow is optional and lives outside the base.
 
 When a real application yields a repeatable setup, extract a sibling template with its tested commands, CI and deployment configuration. Remove application-specific data, business logic and credentials. Verify a clean checkout before recommending it for reuse. Keep stack-specific requirements out of the base.
 
@@ -63,3 +63,9 @@ When a real application yields a repeatable setup, extract a sibling template wi
 Use native T3 thread references and delegation for working context. Keep durable information in GitHub and repository documentation. See [ADR-0001](docs/decisions/0001-knowledge-and-handoffs.md).
 
 For a consequential choice, copy the [ADR template](templates/applications/base/docs/decisions/template.md) to docs/decisions/NNNN-short-title.md in the affected repository. Use the next available number. Start as Proposed and record acceptance when the decision owner agrees. If the choice changes, link a new ADR and mark the old one Superseded. Preserve the original rationale.
+
+## Adaptive development
+
+Use the [application guidance](templates/applications/base/AGENTS.md#adaptive-specification-driven-development) to select the level of planning. The [specification template](templates/applications/base/docs/specs/template.md) is optional.
+
+Reuse skills available on the executing machine. For unclear requirements, use grill-me if its grilling dependency is available, otherwise ask focused questions in T3. For design, use archify when a diagram clarifies dependencies. Use an installed planning or decomposition skill if available. Otherwise outline the plan in T3 and capture independently assignable work in GitHub Issues. Keep the specification as the shared reference instead of duplicating it in each issue.
