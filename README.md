@@ -1,5 +1,7 @@
 # Software factory v2
 
+Open the [interactive factory overview](docs/diagrams/index.html) or the [network access map](docs/diagrams/access.html). For offline viewing, extract the repository and open `docs/diagrams/index.html` in your browser. Keep all seven HTML files together.
+
 Start with the [blueprint and all 30 decisions](BLUEPRINT.md), then follow the [implementation plan and MVP acceptance test](ROADMAP.md).
 
 Run one supervised change from a GitHub issue to a client demo while the laptop can go offline during implementation. T3 Code owns sessions, delegation, models, usage views and triggers. GitHub owns the work record. No factory daemon, custom scheduler, webhook receiver or dashboard is required.

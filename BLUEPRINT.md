@@ -6,12 +6,25 @@ The factory should let Mustapha decide what to build, understand how it works an
 
 [Implementation plan](ROADMAP.md) · [Learning exercises](LEARNING.md) · [Provisioning](SETUP.md) · [Operations](RUNBOOK.md)
 
+## Explore the seven diagrams
+
+Open [the full journey](docs/diagrams/index.html) in a browser after extracting the repository. Select a box to explore its details. The notes below each diagram explain decisions and failure cases. Use Back to return to the overview.
+
+| Reader question | Detail view |
+|---|---|
+| Who can reach each service? | [Tailscale and T3 Connect](docs/diagrams/access.html) |
+| How are the Oracle machines built? | [Provisioning and network boundaries](docs/diagrams/hosts.html) |
+| What happens after delegation? | [Local and remote work](docs/diagrams/work.html) |
+| What blocks a merge? | [Testing, repair and independent review](docs/diagrams/checks.html) |
+| Who approves a release? | [Previews and deployment](docs/diagrams/release.html) |
+| How do we investigate and recover? | [Monitoring and recovery](docs/diagrams/operate.html) |
+
 ## How a change travels
 
 ```text
  Owner on laptop or phone
     |-- Interactive work --> Local T3 Code and checkout
-    |-- Delegate ---------> Cloud T3 on Oracle VM 1 <--- signed GitHub events
+    |-- T3 Connect -------> Cloud T3 on VM 1 <--- T3 Connect webhook <--- GitHub
     |                             |
     |                       short-lived branch
     |                             v
@@ -21,7 +34,7 @@ The factory should let Mustapha decide what to build, understand how it works an
     |                       |                 |
     |                       +-- repair and recheck
     |
-    |-- Request preview --> Coolify on Oracle VM 2 --> temporary URL
+    |-- Tailscale + SSH --> Coolify on VM 2 --> requested preview URL
     |-- Review and merge -> main
     |-- Approve release --> Coolify builds approved SHA --> persistent HTTPS app
                                                           |
@@ -29,6 +42,24 @@ The factory should let Mustapha decide what to build, understand how it works an
 ```
 
 The arrows describe authority and workflow. The owner manages both VMs privately over Tailscale. Git carries code between machines. Public app domains terminate on the Coolify host. The cloud coding account has no deployment credentials. A signed event authenticates its source, but each task must still verify the actor, repository, authorization and current revision.
+
+## Private administration, remote sessions and public traffic
+
+**Tailscale connects machines. T3 Connect links T3 environments and delivers webhook events.** They serve different callers. The owner can administer both Oracle hosts privately while GitHub delivers selected events to VM 1 and visitors browse applications on VM 2.
+
+| Caller | Route and destination | Access boundary |
+|---|---|---|
+| Owner’s laptop | Ordinary SSH over the Tailscale VPN to either VM. Ansible uses the private host addresses after enrollment. | Limit SSH to approved owner devices. VM 1 needs no administration rights on VM 2. |
+| Owner’s laptop or phone | T3 Connect links the T3 client to the cloud session environment on VM 1. | Approve new devices. A linked T3 client receives no general VPN access or Coolify credentials. |
+| GitHub | A signed event reaches a public T3 Connect webhook URL for a specific task on VM 1. | Validate the signature and current authorization before work. No public SSH, T3 server port or deployment permission is required. |
+| Owner releasing an app | Coolify CLI or dashboard through an SSH tunnel over Tailscale to VM 2. | Keep the API token on the owner’s laptop. Merge and deployment remain separate approvals. |
+| Visitors | HTTPS to an application domain on VM 2. | Visitors need neither T3 nor VPN membership. Protect temporary previews separately. |
+
+**What the bootstrap actually does.** Ansible installs Tailscale and starts its daemon. The owner still enrolls each machine and sets network policy. The [T3 service](t3.service) binds to `127.0.0.1:3773` on VM 1. The [runbook](RUNBOOK.md#enroll-and-connect) forwards laptop port 13773 to that listener and port 18000 to Coolify on VM 2 at port 8000. A private address alone cannot reach a loopback-only listener. T3 can prefer a direct private connection when an appropriate endpoint is reachable. The baseline relies on SSH forwarding for private access and requires separate T3 Connect enrollment for linked sessions and public webhooks.
+
+**When one route fails.** If Connect is unavailable, use the private SSH route from the laptop and check GitHub for missed tasks before resuming. If Tailscale is unavailable, defer administration and use the Oracle console for recovery. Do not expose management ports. Neither route requires the laptop to stay online for an already running cloud task.
+
+[Private networking](https://tailscale.com/docs/concepts/what-is-tailscale) · [T3 remote access](https://t3.codes/docs/remote-access) · [T3 webhook settings](https://t3.codes/docs/project-settings)
 
 ## Decision register
 
@@ -45,7 +76,7 @@ The numbers follow the interview. Later answers resolve earlier proposals. Each 
 | 05 | **Isolation by sensitivity.** Use native T3 workflows and worktrees by default. They share host access. Separate Linux users or dedicated VMs are options for stricter client requirements. Defer sensitive work if adequate isolation is unavailable. | M1 |
 | 06 | **Initial automations.** Start with issue delegation, independent PR review and CI repair. Add read-only application error investigation during the personal pilot. External integrations follow actual need. | M2, M4 |
 | 07 | **Observability.** Use PostHog for product behavior and errors, OpenTelemetry for instrumentation and Grafana Cloud for operational telemetry. Sample and redact before export. | M4 |
-| 08 | **Direct integrations.** Use native T3 webhook filters and comparisons, existing CLIs and scoped MCP connections. Keep custom gateways, schedulers and n8n out of the initial design. | M2 |
+| 08 | **Direct integrations.** Use T3 Connect for public webhook URLs and native T3 webhook filters and comparisons, existing CLIs and scoped MCP connections. Keep custom gateways, schedulers and n8n out of the initial design. | M2 |
 | 09 | **Model selection.** Use OpenCode with free models for routine work and Codex or Claude for demanding tasks and independent reviews. Prefer a different reviewer family. Use existing entitlements and never enable automatic paid fallback. | M1 |
 
 ### Infrastructure and operations
@@ -59,7 +90,7 @@ The numbers follow the interview. Later answers resolve earlier proposals. Each 
 | 14 | **Recovery.** Combine native Coolify database backups, encrypted Restic backups to Cloudflare R2 and Oracle volume backups before major changes. Protect valuable data immediately and automate recovery checks in M5. | M3, M5 |
 | 15 | **Strict cost boundary.** Recurring and one-off non-AI expenditure must remain $0. Only frontier inference is exempt. Reuse existing domains or free endpoints. Check commercial eligibility, included usage and overage behavior. | M0 |
 | 16 | **Quota response.** Warn and request manual intervention. Avoid enabling a billable path that cannot be controlled. Defer automatic switching between free alternatives. | M0 |
-| 17 | **Mobile access.** T3 Code Mobile for sessions, GitHub Mobile for issues and PRs, Grafana Cloud and PostHog for alerts. Slack and Telegram are outside the initial rollout. | M1, M4 |
+| 17 | **Mobile access.** T3 Code Mobile via T3 Connect for sessions, GitHub Mobile for issues and PRs, Grafana Cloud and PostHog for alerts. Slack and Telegram are outside the initial rollout. | M1, M4 |
 
 ### Engineering practice
 
