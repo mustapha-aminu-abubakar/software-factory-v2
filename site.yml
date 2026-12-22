@@ -1,0 +1,99 @@
+- name: Prepare two dedicated Ubuntu hosts
+  hosts: sessions:apps
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check topology before changing either host
+      ansible.builtin.assert:
+        that:
+          - groups.sessions | length == 1
+          - groups.apps | length == 1
+          - groups.sessions[0] != groups.apps[0]
+          - ansible_play_hosts_all | length == 2
+          - hostvars[groups.sessions[0]].ansible_facts.machine_id != hostvars[groups.apps[0]].ansible_facts.machine_id
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.architecture in ['aarch64', 'x86_64']
+    - name: Install prerequisites
+      ansible.builtin.apt:
+        name: [curl, ca-certificates, git, unzip, acl]
+        update_cache: true
+        cache_valid_time: 3600
+    - name: Check installed software
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/bin/tailscale
+        - "{{ '/home/t3/.t3/bin/t3' if inventory_hostname in groups.sessions else '/data/coolify/source/docker-compose.yml' }}"
+      register: installed
+    - name: Bootstrap Tailscale
+      when: not installed.results[0].stat.exists
+      block:
+        - ansible.builtin.get_url:
+            url: https://tailscale.com/install.sh
+            dest: /root/tailscale-install.sh
+            mode: '0700'
+        - ansible.builtin.command: sh /root/tailscale-install.sh
+    - ansible.builtin.systemd_service:
+        name: tailscaled
+        enabled: true
+        state: started
+
+- name: Private T3 server
+  hosts: sessions
+  become: true
+  tasks:
+    - ansible.builtin.user:
+        name: t3
+        home: /home/t3
+        shell: /bin/bash
+        create_home: true
+    - ansible.builtin.file:
+        path: /home/t3/projects
+        state: directory
+        owner: t3
+        mode: '0700'
+    - name: Install T3 as its unprivileged service account
+      when: not installed.results[1].stat.exists
+      become_user: t3
+      environment:
+        HOME: /home/t3
+      block:
+        - ansible.builtin.get_url:
+            url: https://t3.codes/install.sh
+            dest: /home/t3/install.sh
+            mode: '0700'
+        - ansible.builtin.command: sh /home/t3/install.sh
+          args:
+            chdir: /home/t3
+    - ansible.builtin.copy:
+        src: t3.service
+        dest: /etc/systemd/system/t3.service
+        mode: '0644'
+      register: unit
+    - ansible.builtin.systemd_service:
+        name: t3
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if unit.changed else 'started' }}"
+    - ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 3773
+        timeout: 60
+
+- name: Dedicated Coolify host
+  hosts: apps
+  become: true
+  tasks:
+    - name: Bootstrap Coolify and Docker
+      when: not installed.results[1].stat.exists
+      block:
+        - ansible.builtin.get_url:
+            url: https://cdn.coollabs.io/coolify/install.sh
+            dest: /root/coolify-install.sh
+            mode: '0700'
+        - ansible.builtin.command: bash /root/coolify-install.sh
+          no_log: true
+    - ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 8000
+        timeout: 180

@@ -1,0 +1,19 @@
+[Unit]
+Description=T3 Code cloud sessions
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=t3
+WorkingDirectory=/home/t3/projects
+Environment=HOME=/home/t3
+Environment=PATH=/home/t3/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/t3/.t3/bin/t3 serve --host 127.0.0.1 --port 3773
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
