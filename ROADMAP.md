@@ -33,6 +33,8 @@ Start with a small user-visible change in factory-reference. Use synthetic data 
 
 ## M2 — Automated development
 
+- [ ] Verify a small PR targets main directly. After owner merge, retire its temporary worktree in T3 and confirm other active worktrees remain intact.
+
 - [ ] Publish and test the [shared workflow](.github/workflows/application-ci.yml) in factory-reference after adapting it to the chosen stack. Confirm InstaBox eligibility, runner label, isolation and required checks. Adapt test commands for the application.
 - [ ] Configure signed, filtered T3 triggers for authorized issues, independent review and CI failures. Reject invalid signatures and unauthorized senders. Replay duplicate and stale events.
 - [ ] Demonstrate a finite repair limit and escalation. Three attempts is a proposed starting point. If native controls cannot prevent loops, keep retries manual and record the unmet criterion.
