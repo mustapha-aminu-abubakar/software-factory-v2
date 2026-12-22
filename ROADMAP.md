@@ -27,7 +27,7 @@ Start with a small user-visible change in factory-reference. Use synthetic data 
 
 - [ ] Provision and configure both hosts per SETUP.md. Immediately secure Coolify registration. Enroll Tailscale, verify private SSH, close public SSH and check external exposure.
 - [ ] Configure providers, GitHub access, mise, Just and Docker Compose on the session host. Keep deployment credentials on the laptop. Run `just skills-check` and `just skills-sync`.
-- [ ] Run a representative task with one writer. Monitor memory and disk, especially on a small x86 host. Reconnect from mobile with the laptop offline. Verify service recovery after reboot.
+- [ ] Exercise native T3 sessions and worktrees on a representative task. Monitor memory and disk, especially on a small x86 host. Reconnect from mobile with the laptop offline. Verify service recovery after reboot.
 
 **Exit:** A cloud change survives disconnection, can be inspected remotely and reaches a branch without access to deployment secrets.
 

@@ -17,6 +17,8 @@ Check the home region, existing allocations and the actual tenancy entitlement. 
 
 ## Delivery agreement
 
+T3 manages concurrent development across and within repositories. Use its native session and worktree controls. The factory adds no scheduler, queue or session limits.
+
 1. Work interactively on the laptop. Delegate explicitly in T3 or authorize a GitHub issue via a signed, filtered webhook. Verify sender authority and current issue state. Use one branch and worktree per change. Worktrees share credentials and host files. Use separate users or VMs for confidential work.
 2. Standardize development with mise, Just and Docker Compose. Use OpenCode free models for routine work and subscription-backed Codex or Claude for harder tasks. Pause on quota exhaustion. Commission a different model family for review.
 3. Require CI on the latest revision. Permit bounded repairs on approved branches only. Three attempts is a proposed ceiling. Keep retries manual until duplicate events, stale revisions and loops are controlled.
