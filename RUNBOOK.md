@@ -72,3 +72,20 @@ Pause triggers first. Push useful branches before replacing a session host. Back
 ## References
 
 [T3 CLI](https://t3.codes/docs/cli) · [T3 settings and tasks](https://t3.codes/docs/project-settings) · [Tailscale Linux](https://tailscale.com/docs/install/linux) · [Coolify installation](https://coolify.io/docs/get-started/installation) · [Coolify CLI](https://github.com/coollabsio/coolify-cli) · [InstaBox](https://instabox.sh/)
+
+## On-demand previews
+
+1. Record the owner request, repository, PR and passing commit SHA. Keep automatic PR deployments off. Check available CPU, RAM and disk on the Oracle Coolify host. Defer if a build could disrupt a demo. Start with one active preview as a pilot.
+2. Create a temporary Coolify application with its own HTTPS hostname and restricted access. Use a unique ID such as `p_12345_42_a1b2c3d4_01` derived from repository ID, PR, commit and run. Record the exact resources in the PR without credentials.
+3. Share a preview-only service pool across temporary apps. Keep persistent demos and hosted applications on separate service instances, networks and credentials. Attach only the services the app needs.
+
+| Service | Provision per preview | Remove after shutdown |
+|---|---|---|
+| PostgreSQL | Dedicated database and restricted login, migrations and synthetic seed data. Restrict CONNECT across databases. | Drop the recorded database and login |
+| Redis | Prefix all keys with the ID and a delimiter. Scope ACLs to that prefix and permitted commands. | Delete only matching keys and remove the ACL user. Never flush the server |
+| Kafka | Dedicated topics and consumer groups with ID prefixes and scoped permissions | Remove the recorded groups, topics and permissions |
+
+4. Bind preview credentials only at runtime. Disable real outbound side effects. Verify the deployed SHA, test the URL and confirm that another preview's data and demo services are inaccessible. Fail closed if isolation checks fail.
+5. On owner request or PR closure, stop the app and workers, remove the temporary resource, routes and dedicated storage, then clean up the exact recorded resources. Preserve the shared pool. Verify the URL is inactive, other previews still work and the client demo remains healthy. Perform cleanup manually until automation is tested. Expiry policy is pending.
+
+Before rollout, rehearse with two disposable IDs and a demo canary. Clean up one ID and verify the remaining records, keys and messages are unchanged.

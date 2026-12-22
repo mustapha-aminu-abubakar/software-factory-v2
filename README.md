@@ -7,8 +7,7 @@ Run one supervised change from a GitHub issue to a client demo while the laptop 
 | Laptop | Plan in T3, delegate, review PRs, manage releases with Coolify CLI | Owner credentials stay here |
 | Oracle Free Tier session VM | Persistent T3 service, provider CLIs, working copies and worktrees | Private via Tailscale, no deployment credentials |
 | GitHub Actions + InstaBox | Build PR head, run integration and Playwright tests | Disposable runner, synthetic data, read-only checkout |
-| Fly.io | Temporary preview of a CI-tested revision | Synthetic data, owner approval, explicit teardown |
-| Oracle Free Tier application VM | Coolify rebuilds approved source for client demos and hosted apps | Public app domains, private administration |
+| Oracle Free Tier application VM | Coolify rebuilds approved source for on-demand previews, persistent client demos and hosted apps | Public app domains, private administration |
 
 ## Capacity check before provisioning
 
@@ -19,7 +18,7 @@ Check the home region, existing allocations and the actual tenancy entitlement. 
 1. Work interactively on the laptop. Delegate explicitly in T3 or authorize a GitHub issue via a signed, filtered webhook. Verify sender authority and current issue state. Use one branch and worktree per change. Worktrees share credentials and host files. Use separate users or VMs for confidential work.
 2. Standardize development with mise, Just and Docker Compose. Use OpenCode free models for routine work and subscription-backed Codex or Claude for harder tasks. Pause on quota exhaustion. Commission a different model family for review.
 3. Require CI on the latest revision. Permit bounded repairs on approved branches only. Three attempts is a proposed ceiling. Keep retries manual until duplicate events, stale revisions and loops are controlled.
-4. Only the owner merges and approves deployments. For an optional preview, approve a specific passing SHA, run a disposable Fly Machine with synthetic data and record its expiry. Destroy it on expiry or PR closure and verify removal of associated storage. [Fly pricing](https://fly.io/docs/about/pricing/) bills Developer usage even with no monthly fee. Check the organization plan before launch.
+4. Only the owner merges and approves deployments. On explicit request, deploy a passing commit to a temporary Coolify resource on the same Oracle VM as client demos. Share supporting services among previews only. Follow the [preview runbook](RUNBOOK.md#on-demand-previews) for data isolation and cleanup.
 5. For client demos, approve the final revision separately and rebuild in Coolify. Keep public application domains on Oracle. Smoke-test HTTPS and rehearse rollback.
 
 Use direct T3 integrations for delegation, review, repair, Slack and read-only incident investigation. Correlate PostHog errors with OpenTelemetry traces and logs in Grafana Cloud. Sample noisy data and monitor ingestion costs. Confirm each sender's verification requirements before enabling webhooks.
