@@ -1,5 +1,7 @@
 # Software factory v2
 
+Start with the [phased roadmap and MVP acceptance test](ROADMAP.md).
+
 Run one supervised change from a GitHub issue to a client demo while the laptop can go offline during implementation. T3 Code owns sessions, delegation, models, usage views and triggers. GitHub owns the work record. No factory daemon, custom scheduler, webhook receiver or dashboard is required.
 
 | Location | Responsibilities | Access |
