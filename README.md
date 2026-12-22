@@ -54,6 +54,12 @@ The workflow caller is a sample. It requires a published factory revision. No te
 
 ## Application templates
 
-Start with [the stack-agnostic base](templates/applications/base/README.md). Copy its README.md and AGENTS.md into a new application repository. For existing applications, merge relevant guidance by hand to preserve local instructions. The npm and Playwright workflow is optional and lives outside the base.
+Start with [the stack-agnostic base](templates/applications/base/README.md). Copy its README.md, AGENTS.md and docs/decisions/template.md into a new application repository. For existing applications, merge relevant guidance by hand to preserve local instructions. The npm and Playwright workflow is optional and lives outside the base.
 
 When a real application yields a repeatable setup, extract a sibling template with its tested commands, CI and deployment configuration. Remove application-specific data, business logic and credentials. Verify a clean checkout before recommending it for reuse. Keep stack-specific requirements out of the base.
+
+## Knowledge and handoffs
+
+Use native T3 thread references and delegation for working context. Keep durable information in GitHub and repository documentation. See [ADR-0001](docs/decisions/0001-knowledge-and-handoffs.md).
+
+For a consequential choice, copy the [ADR template](templates/applications/base/docs/decisions/template.md) to docs/decisions/NNNN-short-title.md in the affected repository. Use the next available number. Start as Proposed and record acceptance when the decision owner agrees. If the choice changes, link a new ADR and mark the old one Superseded. Preserve the original rationale.
