@@ -51,3 +51,9 @@ This repository owns the shared engineering tools. Each application has its own 
 - templates/applications/base contains starter instructions. Copy them into a new application and fill in its commands and boundaries. Keep project-specific edits there.
 
 The workflow caller is a sample. It requires a published factory revision. No template or skill is installed automatically.
+
+## Application templates
+
+Start with [the stack-agnostic base](templates/applications/base/README.md). Copy its README.md and AGENTS.md into a new application repository. For existing applications, merge relevant guidance by hand to preserve local instructions. The npm and Playwright workflow is optional and lives outside the base.
+
+When a real application yields a repeatable setup, extract a sibling template with its tested commands, CI and deployment configuration. Remove application-specific data, business logic and credentials. Verify a clean checkout before recommending it for reuse. Keep stack-specific requirements out of the base.

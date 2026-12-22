@@ -3,8 +3,8 @@
 Before delegation, the maintainer should fill in the following project details.
 
 - Product purpose and scope — TODO
-- Runtime versions and local setup — TODO
-- Build, test and browser test commands — TODO
+- Runtime versions and local setup — see README.md
+- Build and test commands — see README.md
 - Required services and synthetic fixtures — TODO
 - Sensitive paths and migration constraints — TODO
 
