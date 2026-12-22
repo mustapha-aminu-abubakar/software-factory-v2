@@ -5,39 +5,25 @@ Run one supervised change from a GitHub issue to a client demo while the laptop 
 | Location | Responsibilities | Access |
 |---|---|---|
 | Laptop | Plan in T3, delegate, review PRs, manage releases with Coolify CLI | Owner credentials stay here |
-| Session VM | Persistent T3 service, provider CLIs, working copies and worktrees | Private via Tailscale, no deployment credentials |
+| Oracle Free Tier session VM | Persistent T3 service, provider CLIs, working copies and worktrees | Private via Tailscale, no deployment credentials |
 | GitHub Actions + InstaBox | Build PR head, run integration and Playwright tests | Disposable runner, synthetic data, read-only checkout |
-| Application VM | Coolify builds approved source again and hosts previews and apps | Public app domains, private administration |
+| Fly.io | Temporary preview of a CI-tested revision | Synthetic data, owner approval, explicit teardown |
+| Oracle Free Tier application VM | Coolify rebuilds approved source for client demos and hosted apps | Public app domains, private administration |
 
-Reuse the Oracle ARM VM for sessions if the chosen provider tools support it. Start with a separate x86-64 Ubuntu VM for Coolify to reduce image compatibility problems. Keep one build at a time and watch disk, memory and response times during demos. If builds disrupt clients, move builds off-host later. Keep client demos isolated from production data.
+## Capacity check before provisioning
 
-## Operating agreement
+Check the home region, existing allocations and the actual tenancy entitlement. [Oracle](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) lists 2 A1 OCPUs, 12 GB RAM and 200 GB combined boot and block storage across the tenancy. [Coolify](https://coolify.io/docs/start-with-self-hosted) specifies two cores minimum. A 1+1 A1 split falls short. Reserve both cores for Coolify if using the published allowance. Test a free E2.1.Micro with one provider and one small repo before relying on it for T3. Its 1 GB RAM makes concurrent work and local databases risky. If that fails, revisit the session host before provisioning. Verify ARM64 image builds and serialize Coolify builds.
 
-1. Write the objective, scope, acceptance checks and constraints in an issue. For the pilot, the owner authorizes implementation by starting the cloud task in T3. The earlier `factory:ready` label is optional tracking until the trigger decision is settled. Start with one active change. Use the laptop's linked T3 environment to assign the work to the cloud. A local checkout and a cloud checkout exchange changes through Git.
-2. Use a cloud worktree and branch for the issue. Check for an existing branch or PR first. Ask for clarification on ambiguity and wait for renewed approval. Open a draft PR with evidence and remaining risks.
-3. Require the current head's CI check and owner review. Inspect the diff and test results, then merge manually. Keep deployment separate. Approve the exact release revision and verify it in Coolify.
-4. Review token use after each pilot. Choose a low-cost provider for routine work and explicitly select a stronger model for difficult reviews. Disable paid fallbacks and set provider spending limits where available. The earlier $20 monthly target needs rechecking against both VMs, CI and model costs. Usage displays do not enforce caps.
+## Delivery agreement
 
-The old queue limits, overnight scheduling, automated labels and retry logic are retired as implementation requirements. One writer per repository and owner approval remain operating rules. Consider unattended low-risk work only after reviewing pilot mistakes and explicitly changing this agreement.
+1. Work interactively on the laptop. Delegate explicitly in T3 or authorize a GitHub issue via a signed, filtered webhook. Verify sender authority and current issue state. Use one branch and worktree per change. Worktrees share credentials and host files. Use separate users or VMs for confidential work.
+2. Standardize development with mise, Just and Docker Compose. Use OpenCode free models for routine work and subscription-backed Codex or Claude for harder tasks. Pause on quota exhaustion. Commission a different model family for review.
+3. Require CI on the latest revision. Permit bounded repairs on approved branches only. Three attempts is a proposed ceiling. Keep retries manual until duplicate events, stale revisions and loops are controlled.
+4. Only the owner merges and approves deployments. For an optional preview, approve a specific passing SHA, run a disposable Fly Machine with synthetic data and record its expiry. Destroy it on expiry or PR closure and verify removal of associated storage. [Fly pricing](https://fly.io/docs/about/pricing/) bills Developer usage even with no monthly fee. Check the organization plan before launch.
+5. For client demos, approve the final revision separately and rebuild in Coolify. Keep public application domains on Oracle. Smoke-test HTTPS and rehearse rollback.
 
-## Rollout and acceptance
+Use direct T3 integrations for delegation, review, repair, Slack and read-only incident investigation. Correlate PostHog errors with OpenTelemetry traces and logs in Grafana Cloud. Sample noisy data and monitor ingestion costs. Confirm each sender's verification requirements before enabling webhooks.
 
-Follow [Setup and recovery](RUNBOOK.md). Start with one disposable canary repository.
+## Implementation status
 
-- **Private access** — reboot each machine. Reconnect over the tailnet and confirm a cloud thread survives laptop disconnection. Verify that public clients cannot reach admin ports.
-- **Delivery** — deliberately break a browser assertion, confirm the merge check fails, then fix it. Deploy the reviewed revision to a demo subdomain and rehearse rollback.
-- **Automation** — enable a single read-only webhook task last. Replay an event and verify neither run changes code or deploys. Check usage and stale-event handling before expanding.
-
-This repository configures two existing machines. Cloud accounts, VM creation, network rules, DNS, provider login and app-specific settings are operator steps. The bootstrap tracks upstream installers, so repeat installs can select different releases. Record tested versions before rebuilding. Keep the previous infrastructure intact until the canary passes.
-
-## First automation decision
-
-Try a failed Playwright check on an open PR while the laptop is asleep. Choose the highest level of authority the cloud session should have.
-
-| Mode | What you see when you return | Required boundary |
-|---|---|---|
-| Manual | GitHub check results | Start diagnosis from T3 yourself |
-| Diagnosis (proposed) | A T3 thread with the failure and reproduction steps | Signed workflow_run event, read-only workspace and credentials, no shell writes |
-| Repair | A proposed fix on the PR branch and fresh CI results | Explicit prior approval for that PR, trusted branches only, one attempt per failure, no self-trigger loop |
-
-Start with diagnosis. Use a separate read-only account or isolated environment if the provider can reach the writer's credentials. Keep repair disabled until duplicate delivery, stale commits and retry limits can be enforced. If native controls fall short, keep the handoff manual. Review the first five failures for useful diagnoses, false alarms and model cost before expanding.
+Follow the [runbook](RUNBOOK.md) on a disposable project first. The Ansible bootstrap targets two existing Ubuntu machines. It installs Tailscale, T3 and Coolify. VM creation, credentials, project tooling, integrations, telemetry and preview automation remain setup work. The CI template assumes npm and Playwright. Validate laptop disconnect, failed CI, preview cleanup and rollback before migrating real projects.
