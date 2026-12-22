@@ -1,0 +1,18 @@
+- name: Sync repository skills to the laptop and session account
+  hosts: localhost:sessions
+  gather_facts: false
+  become: "{{ inventory_hostname != 'localhost' }}"
+  become_user: t3
+  vars:
+    skills_dir: "{{ (lookup('env', 'HOME') if inventory_hostname == 'localhost' else '/home/t3') + '/.agents/skills' }}"
+  tasks:
+    - name: Ensure the skill directory exists
+      ansible.builtin.file:
+        path: "{{ skills_dir }}"
+        state: directory
+    - name: Copy factory-owned skill files without pruning other skills
+      ansible.builtin.copy:
+        src: agents/skills/
+        dest: "{{ skills_dir }}/"
+        mode: preserve
+        local_follow: false

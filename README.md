@@ -69,3 +69,11 @@ For a consequential choice, copy the [ADR template](templates/applications/base/
 Use the [application guidance](templates/applications/base/AGENTS.md#adaptive-specification-driven-development) to select the level of planning. The [specification template](templates/applications/base/docs/specs/template.md) is optional.
 
 Reuse skills available on the executing machine. For unclear requirements, use grill-me if its grilling dependency is available, otherwise ask focused questions in T3. For design, use archify when a diagram clarifies dependencies. Use an installed planning or decomposition skill if available. Otherwise outline the plan in T3 and capture independently assignable work in GitHub Issues. Keep the specification as the shared reference instead of duplicating it in each issue.
+
+## Skill synchronization
+
+T3 handles discovery, invocation and configuration per environment and project. Keep third-party skills in their existing installers. Run those installers under the intended account on each machine with the same reviewed revision where supported. Keep project-specific instructions in the application repo.
+
+For factory-owned skills, edit agents/skills/ here. After configuring hosts.ini and the t3 account, run `just skills-check` to preview changes and `just skills-sync` to copy them to the laptop user and cloud t3 user. Run `just skills-local` to install on the laptop alone. The Coolify VM is excluded.
+
+The default destination is ~/.agents/skills. Confirm the intended agent discovers that directory in T3. Override skills_dir with an absolute inventory host variable for a different path. Matching files are overwritten. Other files, including retired skills, remain in place. Review name collisions before syncing and remove retired skills explicitly. Verify discovery in each T3 environment before delegating.
