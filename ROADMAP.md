@@ -1,10 +1,10 @@
 # Software factory v2 implementation roadmap
 
-**M0–M3 deliver the MVP.** Prove the complete workflow on a disposable application. Then use one real personal application to guide M4–M6. Milestones describe outcomes. The current OpenTofu and Ansible entry points address both machines together, so initial host setup overlaps M1 and M3.
+**M0–M3 deliver the MVP.** Prove the complete workflow in the separate, maintained factory-reference repository. Then use one real personal application to guide M4–M6. Milestones describe outcomes. The current OpenTofu and Ansible entry points address both machines together, so initial host setup overlaps M1 and M3.
 
 ## MVP acceptance test
 
-Start with a small user-visible change in a test repository. Use synthetic data and a deliberately failing browser assertion. Record links to the issue, PR, CI run and rollout evidence in the issue. Keep secrets and private session content out of it.
+Start with a small user-visible change in factory-reference. Use synthetic data and a deliberately failing browser assertion. Record links to the issue, PR, CI run and rollout evidence in the issue. Keep secrets and private session content out of it.
 
 - [ ] Authorize the issue from a laptop or phone. Confirm one cloud task starts, then take the laptop offline.
 - [ ] Return to a draft PR. Confirm a failed test blocked merge, a bounded repair corrected the problem and CI passed on the latest revision.
@@ -33,7 +33,7 @@ Start with a small user-visible change in a test repository. Use synthetic data 
 
 ## M2 — Automated development
 
-- [ ] Publish and test the [shared workflow](.github/workflows/application-ci.yml) in a compatible test repository. Confirm InstaBox eligibility, runner label, isolation and required checks. Adapt test commands for the application.
+- [ ] Publish and test the [shared workflow](.github/workflows/application-ci.yml) in factory-reference after adapting it to the chosen stack. Confirm InstaBox eligibility, runner label, isolation and required checks. Adapt test commands for the application.
 - [ ] Configure signed, filtered T3 triggers for authorized issues, independent review and CI failures. Reject invalid signatures and unauthorized senders. Replay duplicate and stale events.
 - [ ] Demonstrate a finite repair limit and escalation. Three attempts is a proposed starting point. If native controls cannot prevent loops, keep retries manual and record the unmet criterion.
 

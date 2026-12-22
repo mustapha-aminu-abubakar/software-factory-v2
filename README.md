@@ -27,7 +27,7 @@ Use direct T3 integrations for delegation, review, repair and read-only incident
 
 ## Implementation status
 
-Start with [OpenTofu and just](SETUP.md). Follow the [runbook](RUNBOOK.md) on a disposable project first. The Ansible bootstrap targets two existing Ubuntu machines. It installs Tailscale, T3 and Coolify. Credentials, project tooling, integrations, telemetry and preview automation remain setup work. The CI template assumes npm and Playwright. Validate laptop disconnect, failed CI, preview cleanup and rollback before migrating real projects.
+Start with [OpenTofu and just](SETUP.md). Follow the [runbook](RUNBOOK.md) in the separate factory-reference application first. Keep the repository for repeat tests and reset its synthetic data between runs. The Ansible bootstrap targets two existing Ubuntu machines. It installs Tailscale, T3 and Coolify. Credentials, project tooling, integrations, telemetry and preview automation remain setup work. The CI template assumes npm and Playwright. Validate laptop disconnect, failed CI, preview cleanup and rollback before migrating real projects.
 
 ## Mobile operations
 
