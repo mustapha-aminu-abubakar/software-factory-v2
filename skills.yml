@@ -1,31 +1,32 @@
-- name: Sync repository skills to the laptop and session account
+- name: Distribute reviewed factory skills
   hosts: localhost:sessions
   gather_facts: false
-  become: "{{ inventory_hostname != 'localhost' }}"
-  become_user: t3
+  any_errors_fatal: true
+  strategy: linear
   vars:
-    skills_dir: "{{ (lookup('env', 'HOME') if inventory_hostname == 'localhost' else '/home/t3') + '/.agents/skills' }}"
+    runner: "{{ ['python3', '-'] if inventory_hostname == 'localhost' else ['sudo', '-n', '-H', '-u', 't3', 'python3', '-'] }}"
+    program: "{{ lookup('ansible.builtin.file', skill_program) }}"
   tasks:
-    - name: Ensure the skill directory exists
-      ansible.builtin.file:
-        path: "{{ skills_dir }}"
-        state: directory
-    - name: List factory files on the controller
-      ansible.builtin.find:
-        paths: "{{ playbook_dir }}/agents/skills"
-        recurse: true
-        file_type: file
-      delegate_to: localhost
-      become: false
-      register: sources
-    - name: Create skill subdirectories
-      ansible.builtin.file:
-        path: "{{ skills_dir }}/{{ item | dirname }}"
-        state: directory
-      loop: "{{ sources.files | map(attribute='path') | map('relpath', playbook_dir + '/agents/skills') | list }}"
-    - name: Copy each factory file without pruning unrelated skills
-      ansible.builtin.copy:
-        src: "agents/skills/{{ item }}"
-        dest: "{{ skills_dir }}/{{ item }}"
-        mode: preserve
-      loop: "{{ sources.files | map(attribute='path') | map('relpath', playbook_dir + '/agents/skills') | list }}"
+    - name: Check target selection before distribution
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname not in groups.get('apps', [])
+          - inventory_hostname == 'localhost' or inventory_hostname in groups.get('sessions', [])
+          - inventory_hostname != 'localhost' or ansible_connection == 'local'
+          - expected_hosts | int == ansible_play_hosts_all | length
+    - name: Preview every target before applying any changes
+      ansible.builtin.command:
+        argv: "{{ runner + ['preview'] }}"
+        stdin: "{{ program }}"
+      changed_when: false
+      register: preview
+    - name: Show planned changes
+      ansible.builtin.debug:
+        var: preview.stdout
+    - name: Apply and verify the reviewed plan
+      ansible.builtin.command:
+        argv: "{{ runner + ['apply', preview.stdout] }}"
+        stdin: "{{ program }}"
+      register: result
+      changed_when: result.stdout != '{}'
+      when: preview.stdout != '{}'

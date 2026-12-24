@@ -31,11 +31,14 @@ verify:
     ansible -i hosts.ini sessions -m wait_for -a 'host=127.0.0.1 port=3773 timeout=10'
     ansible -i hosts.ini apps -m wait_for -a 'host=127.0.0.1 port=8000 timeout=10'
 
-skills-check:
-    ansible-playbook -i hosts.ini skills.yml --check
+skills-add source name:
+    python3 scripts/skills.py add {{quote(source)}} {{quote(name)}}
 
-skills-sync:
-    ansible-playbook -i hosts.ini skills.yml
+skills-remove name:
+    python3 scripts/skills.py remove {{quote(name)}}
 
-skills-local:
-    ansible-playbook -i localhost, -i hosts.example.ini -c local skills.yml --limit localhost
+skills-update:
+    python3 scripts/skills.py update
+
+skills-sync target="both":
+    python3 scripts/skills.py sync {{quote(target)}}

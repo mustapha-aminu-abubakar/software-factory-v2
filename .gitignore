@@ -8,3 +8,4 @@ hosts.ini
 *.tfplan
 inventory.generated.ini
 crash.log
+__pycache__/

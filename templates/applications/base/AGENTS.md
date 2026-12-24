@@ -12,6 +12,20 @@ Start each authorized change from current main in a short-lived branch and ephem
 
 Use T3 thread references and delegation for working context. Keep unresolved work in GitHub Issues and verification results in PRs. For a lasting architectural decision, copy [the ADR template](docs/decisions/template.md) to the next numbered file in docs/decisions. Summarize the reasoning so readers can understand it without access to the thread.
 
+## Using skills
+
+Keep application-specific skills in this repository. When a project skill
+and a factory skill share a name, always use the project skill without
+asking for clarification. Read the project's `SKILL.md` directly if the
+provider lists both versions or defaults to the factory version.
+Use distinct names when a workflow needs both skills.
+
+For each workflow, record the trigger, skill names, order and expected output
+here. For example, if this application provides `billing-migration-check`,
+run it on billing schema changes and include its findings in the draft PR.
+Then ask a separate reviewer to use the factory `independent-review` skill
+to check the diff and the migration evidence.
+
 ## Adaptive specification-driven development
 
 Use the lightest preparation that makes the outcome testable. A small diff touching permissions, persistent data or a public contract may warrant design review.

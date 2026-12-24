@@ -100,7 +100,7 @@ The numbers follow the interview. Later answers resolve earlier proposals. Each 
 | 19 | **Base first.** Start with a stack-agnostic template. Extract opinionated templates only from proven application setups. | M2, M6 |
 | 20 | **Knowledge.** Use native T3 thread references and delegation. Keep work records in GitHub and durable decisions in repository ADRs. No dedicated memory service or handoff skill. | M0 |
 | 21 | **Adaptive specifications.** Match preparation to uncertainty and impact. Use existing interview, design and planning skills as available. Move from direct instructions to tested specifications and ADRs as needed. | M1 |
-| 22 | **Skill management.** Use T3 for discovery, invocation and configuration. Retain existing third-party installers. Synchronize factory-owned files with Ansible and Just. | M1 |
+| 22 | **Skill management.** Use T3 for discovery, invocation and configuration. Track project skills.sh snapshots and pinned sources alongside custom skills in the factory repository. Distribute with Ansible and Just. | M1 |
 | 23 | **Phased adoption.** M0–M3 prove the MVP. Use a personal application for observability, recovery and ongoing refinement in M4–M6. | M0 |
 | 24 | **Permanent reference repository.** Maintain a small full-stack app with synthetic fixtures for integration checks and regression exercises before the personal pilot. | M2 |
 | 25 | **Missing-person board.** Exercise two photo-submission journeys. Proposed components include PostgreSQL with pgvector, private R2, lightweight local models and Docker on Coolify. Keep this a fictional test fixture. Backend, models and real-world disclosure policy remain undecided. | M2 |
