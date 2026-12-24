@@ -78,7 +78,13 @@ Reuse skills available on the executing machine. For unclear requirements, use g
 
 ## Skill synchronization
 
-This repository defines every managed skill. Add custom skills under
+The four commands below manage only factory skills defined in
+`software-factory-v2`. They leave application repositories untouched.
+Each application owns its project-specific skills and documents when and
+how to combine them with factory skills in its own
+[AGENTS.md](templates/applications/base/AGENTS.md#using-skills).
+
+Add custom factory skills under
 `agents/skills/<name>/SKILL.md`. Use the directory name as the skill name.
 For third-party dependencies, use GitHub owner/repository sources with the
 pinned skills.sh CLI. Install Just, Python 3, Git and Ansible Core on the
