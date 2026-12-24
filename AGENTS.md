@@ -11,7 +11,7 @@ This repository holds shared infrastructure, workflows, skills and templates. Ke
 ## Check the change
 
 - For documentation, check links and run `git diff --check`. For infrastructure, inspect the affected recipes in justfile and run `just check` in an initialized test environment. Report any skipped checks.
-- Edit factory skills in agents/skills. Preview with `just skills-check` and inspect the inventory and destination before an authorized `just skills-sync`. Repeat the preview to confirm zero changes. Check discovery in a fresh T3 session.
+- Edit custom skills in agents/skills. Manage third-party project snapshots with `just skills-add`, `just skills-remove` and `just skills-update`. Review the files and skills-lock.json together. Confirm targets before authorized `just skills-sync`, which previews and applies automatically. Verify discovery in fresh T3 sessions.
 - Get explicit owner authorization before changing live hosts, applying infrastructure or syncing skills. Never retrieve the GitHub App key or age identity. Use the configured Git helper and `factory-app gh` on the session host. Never substitute a personal token.
 
 ## Hand off

@@ -78,8 +78,42 @@ Reuse skills available on the executing machine. For unclear requirements, use g
 
 ## Skill synchronization
 
-T3 handles discovery, invocation and configuration per environment and project. Keep third-party skills in their existing installers. Run those installers under the intended account on each machine with the same reviewed revision where supported. Keep project-specific instructions in the application repo.
+This repository defines every managed skill. Add custom skills under
+`agents/skills/<name>/SKILL.md`. Use the directory name as the skill name.
+For third-party dependencies, use GitHub owner/repository sources with the
+pinned skills.sh CLI. Install Just, Python 3, Git and Ansible Core on the
+controller. Node.js and npx are needed only for add and update.
 
-For factory-owned skills, edit agents/skills/ here. After configuring hosts.ini and the t3 account, run `just skills-check` to preview changes and `just skills-sync` to copy them to the laptop user and cloud t3 user. Run `just skills-local` to install on the laptop alone. The Coolify VM is excluded.
+| Command | Effect |
+| --- | --- |
+| `just skills-add mattpocock/skills grill-me` | Add one named project dependency. This example also needs `just skills-add mattpocock/skills grilling`. |
+| `just skills-remove grill-me` | Remove one dependency from the project. Delete a custom directory in Git to retire a custom skill. |
+| `just skills-update` | Refresh all locked dependencies in staging, then replace the snapshots and lock entries. |
+| `just skills-sync [target]` | Omit the target for both. Use `laptop` for the current user or `factory` for the Oracle sessions account only. |
 
-The default destination is ~/.agents/skills. Confirm the intended agent discovers that directory in T3. Override skills_dir with an absolute inventory host variable for a different path. Matching files are overwritten. Other files, including retired skills, remain in place. Review name collisions before syncing and remove retired skills explicitly. Verify discovery in each T3 environment before delegating.
+Review new files with `git status --short -uall`. Inspect the source, license,
+scripts, dependencies and permissions before committing `.agents/skills/`
+and `skills-lock.json` together. The lock tracks source, commit and content
+hash. Sync uses the reviewed files offline and rejects mismatches. Never
+copy global skills into the repository. Keep personal skills separate.
+Add and update install project files that local agents can discover immediately.
+Review untrusted libraries in an isolated checkout first.
+
+Run sync from a trusted checkout after owner authorization. For Oracle,
+configure one host under `[sessions]` in ignored `hosts.ini` with SSH and
+passwordless sudo to t3. The apps group is excluded. Laptop-only sync
+ignores hosts.ini. Ansible previews every selected account before applying
+changes automatically, skips identical content and verifies changes.
+A failure during application can leave one target ahead. Fix the cause and rerun.
+
+Each account stores managed hashes in `~/.agents/.software-factory-v2/managed.json`.
+Sync only touches named directories in `~/.agents/skills`. It preserves identical
+untracked copies without claiming ownership. A different personal copy,
+symlink or modified managed directory blocks sync. Inspect the conflict,
+back up local work and move the conflicting directory outside discovery
+before retrying. This also applies to copies from the previous playbook.
+Previous managed versions are moved into private `previous-*` directories
+beside the ledger. Review those backups manually before discarding them.
+Verify discovery in a fresh T3 session.
+
+Run `python3 -m unittest discover -s tests` for regression checks.

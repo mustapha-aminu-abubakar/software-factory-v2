@@ -51,7 +51,7 @@ Use one GitHub issue per outcome. Mustapha predicts behavior and reviews consequ
 - [ ] Switch Ansible inventory to private addresses. Test fresh SSH connections to both hosts before removing public SSH. Confirm private access still works and that VM 1 cannot administer VM 2. Verify public management ports are unreachable.
 - [ ] Confirm the loopback T3 listener through laptop port 13773. Separately link the existing VM 1 environment to T3 Connect under the t3 account. Verify that the linked environment shows the same project and thread as the SSH route. Avoid starting a second independent server.
 - [ ] Require device approval. Follow the [remote work diagram](docs/diagrams/work.html). Close the laptop tunnel, disconnect the laptop and reopen the cloud thread on mobile over cellular with the VPN off. Check the active route and confirm progress. Repeat after a host restart. Record only sanitized results.
-- [ ] Configure providers, GitHub access, mise, Just and Docker Compose on the session host. Keep deployment credentials on the laptop. Run `just skills-check` and `just skills-sync`.
+- [ ] Configure providers, GitHub access, mise, Just and Docker Compose on the session host. Keep deployment credentials on the laptop. Run `just skills-sync` and verify discovery on both targets.
 - [ ] Exercise native T3 sessions and worktrees on a representative task. Monitor memory and disk, especially on a small x86 host. Reconnect from mobile with the laptop offline. Verify service recovery after reboot.
 
 **Exit:** A cloud change survives disconnection, can be inspected remotely and reaches a branch without access to deployment secrets.
