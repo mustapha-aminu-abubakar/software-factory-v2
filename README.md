@@ -76,6 +76,22 @@ Use the [application guidance](templates/applications/base/AGENTS.md#adaptive-sp
 
 Reuse skills available on the executing machine. For unclear requirements, use grill-me if its grilling dependency is available, otherwise ask focused questions in T3. For design, use archify when a diagram clarifies dependencies. Use an installed planning or decomposition skill if available. Otherwise outline the plan in T3 and capture independently assignable work in GitHub Issues. Keep the specification as the shared reference instead of duplicating it in each issue.
 
+## Factory skill selection
+
+| Skill | When to use it |
+| --- | --- |
+| `grill-me` | Request a design interview before committing to a plan. Keep its `grilling` dependency installed alongside it. |
+| `archify` | Explain architecture or a workflow with a diagram when it helps a decision. |
+| `archify-pr` | Request a visual walkthrough of a diff. Use the companion `archify` renderer. |
+| `leaving-pr-comments` | Attribute authorized GitHub comments and check for private information before posting. |
+| `independent-review` | Have a separate reviewer check the current PR revision against acceptance criteria. |
+
+The interview skills come from [mattpocock/skills](https://github.com/mattpocock/skills)
+under the [MIT license](third-party/mattpocock-skills-LICENSE). Both diagram skills
+come from [tt-a1i/archify](https://github.com/tt-a1i/archify) with notices in the
+snapshots. Use Node.js 18 or newer for diagram rendering. The two review and
+comment skills are maintained in `agents/skills/`.
+
 ## Skill synchronization
 
 The four commands below manage only factory skills defined in
@@ -89,11 +105,11 @@ Add custom factory skills under
 `agents/skills/<name>/SKILL.md`. Use the directory name as the skill name.
 For third-party dependencies, use GitHub owner/repository sources with the
 pinned skills.sh CLI. Install Just, Python 3, Git and Ansible Core on the
-controller. Node.js and npx are needed only for add and update.
+controller. Node.js and npx are needed for add and update.
 
 | Command | Effect |
 | --- | --- |
-| `just skills-add mattpocock/skills grill-me` | Add one named project dependency. This example also needs `just skills-add mattpocock/skills grilling`. |
+| `just skills-add mattpocock/skills grill-me` | Example for a fresh collection. Both this skill and its dependency are already pinned. |
 | `just skills-remove grill-me` | Remove one dependency from the project. Delete a custom directory in Git to retire a custom skill. |
 | `just skills-update` | Refresh all locked dependencies in staging, then replace the snapshots and lock entries. |
 | `just skills-sync [target]` | Omit the target for both. Use `laptop` for the current user or `factory` for the Oracle sessions account only. |
