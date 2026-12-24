@@ -1,4 +1,37 @@
 {
-  "skills": {},
+  "skills": {
+    "archify": {
+      "commit": "0505cd876896e4b5dafcd68d802ec53d9802b5ac",
+      "computedHash": "781b27b972a6b0ef71328ebf8e0134861b26d61e26adcb31e80132b65bf7b0d1",
+      "installMode": "copy",
+      "skillPath": "archify/SKILL.md",
+      "source": "tt-a1i/archify",
+      "sourceType": "github"
+    },
+    "archify-pr": {
+      "commit": "0505cd876896e4b5dafcd68d802ec53d9802b5ac",
+      "computedHash": "ec256aabfb38118271e0b66866444f77a00c014e891f4a0d6c823a0b12e6b0f3",
+      "installMode": "copy",
+      "skillPath": "archify-pr/SKILL.md",
+      "source": "tt-a1i/archify",
+      "sourceType": "github"
+    },
+    "grill-me": {
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
+      "installMode": "copy",
+      "skillPath": "skills/productivity/grill-me/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "grilling": {
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "computedHash": "d5a97de4772ce8bd340be2870235fe94a0c97ec19cfb33f1d9459d59a9dbbd40",
+      "installMode": "copy",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    }
+  },
   "version": 2
 }
