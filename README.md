@@ -82,7 +82,8 @@ The four commands below manage only factory skills defined in
 `software-factory-v2`. They leave application repositories untouched.
 Each application owns its project-specific skills and documents when and
 how to combine them with factory skills in its own
-[AGENTS.md](templates/applications/base/AGENTS.md#using-skills).
+[AGENTS.md](templates/applications/base/AGENTS.md#using-skills). When names match, the
+project skill takes precedence automatically, without a clarification prompt.
 
 Add custom factory skills under
 `agents/skills/<name>/SKILL.md`. Use the directory name as the skill name.

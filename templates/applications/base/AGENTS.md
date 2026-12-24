@@ -14,9 +14,11 @@ Use T3 thread references and delegation for working context. Keep unresolved wor
 
 ## Using skills
 
-Keep application-specific skills in this repository. Give them names distinct
-from factory skills so agents can select the intended skill across providers.
-If names overlap, clarify which skill to use before proceeding.
+Keep application-specific skills in this repository. When a project skill
+and a factory skill share a name, always use the project skill without
+asking for clarification. Read the project's `SKILL.md` directly if the
+provider lists both versions or defaults to the factory version.
+Use distinct names when a workflow needs both skills.
 
 For each workflow, record the trigger, skill names, order and expected output
 here. For example, if this application provides `billing-migration-check`,
