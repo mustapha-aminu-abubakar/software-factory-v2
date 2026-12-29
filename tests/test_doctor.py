@@ -93,6 +93,15 @@ class Doctor(unittest.TestCase):
         self.assertEqual(checks[-1].status, "PASS")
         self.assertNotIn("private metadata", doctor.render(checks)[0])
 
+    def test_missing_github_client_skips_network(self):
+        checks = []
+        with patch("doctor.remote_repo", return_value="org/repo"), \
+                patch("doctor.shutil.which", return_value=None), patch("doctor.probe") as probe:
+            doctor.repository_checks(checks, self.root)
+        probe.assert_not_called()
+        self.assertEqual(checks[-1].status, "FAIL")
+        self.assertIn("Install", checks[-1].remedy)
+
     def test_failed_factory_app_never_falls_back_to_personal_gh(self):
         checks = []
         with patch("doctor.shutil.which", return_value="/factory-app"), \

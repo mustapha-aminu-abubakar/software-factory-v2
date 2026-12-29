@@ -95,9 +95,10 @@ def repository_checks(checks, root):
     # Prefer the scoped app wrapper when installed; never fall back after failure.
     client = ["factory-app", "gh"] if shutil.which("factory-app") else ["gh"]
     if not shutil.which(client[0]):
-        ok = False
-    else:
-        ok, _ = probe([*client, "api", f"repos/{repo}"], timeout=12, cwd=root)
+        checks.append(Check(category, "Authentication/access", "FAIL", "GitHub client missing",
+                            "Install and sign in to gh or restore the managed factory-app helper."))
+        return
+    ok, _ = probe([*client, "api", f"repos/{repo}"], timeout=12, cwd=root)
     checks.append(Check(category, "Authentication/access", "PASS",
                         "Configured GitHub authentication and read access succeeded") if ok else
                   Check(category, "Authentication/access", "FAIL", "GitHub metadata request failed",
