@@ -150,23 +150,29 @@ Run `python3 -m unittest discover -s tests` for regression checks.
 
 ## Environment diagnostics
 
-Run `just doctor` from a checkout to review local readiness. It makes bounded,
-read-only checks for Git, mise, Just, Ansible, Docker and Compose; the local T3
-CLI and loopback server; provider CLI authentication status; GitHub repository
-access through `factory-app gh api`; the skills lock and installed factory
-skills; and repository health. Provider checks run independently. OpenCode
-without authentication is reported as optional because free models can work
-without sign-in. The server endpoint defaults to `http://127.0.0.1:3773`; set
-`T3_SERVER_URL` to another loopback endpoint when the local setup uses a
-different port. Remote access is not probed.
+Run `just doctor` from the checkout with Python 3.11 or newer. This read-only
+check reports versions and suggested fixes without installing software,
+syncing skills, launching an agent or requesting inference.
 
-`[PASS]` means the check succeeded, `[FAIL]` means a required check failed,
-`[WARN]` means an installed service or repository condition needs attention,
-`[OPTIONAL]` marks an optional provider or unconfigured upstream, and `[SKIP]`
-means a dependent check could not run. Only failures produce exit code 1;
-warnings and optional checks do not. Probe errors and command output are
-discarded, and version text is reduced to a short version token. The command
-does not install or repair software, modify configuration, request model
-inference, or read credential files. Provider authentication status commands
-run with their output discarded. If a check fails, follow its remediation and
-inspect private diagnostics locally when needed.
+- Required tools include Git, mise, Just, Ansible, Docker with a reachable
+  daemon and Compose, and the T3 CLI. If Docker is installed but unavailable,
+  check your daemon and current Docker context.
+- T3 must serve its web interface at `http://127.0.0.1:3773` or the loopback
+  origin in `T3_SERVER_URL`. Check the service and port if detection fails.
+  The probe looks for the T3 Code page title. It does not verify mobile access.
+- Codex, OpenCode and Claude Code are individually optional. At least one
+  provider must be available. An accessible OpenCode credential listing permits
+  free use without a login. This is a prerequisite check only. It cannot prove
+  model availability, provider configuration inside T3 or remaining quota.
+- A Git checkout with a GitHub origin and authenticated metadata access is
+  required. Check `factory-app verify` when the helper is installed. A failed
+  App check never falls back to personal credentials. Otherwise check your
+  laptop GitHub CLI login. Network failures can also block this check.
+- The lockfile and installed factory skills must match. Inspect local changes
+  before authorizing a sync. The diagnostic never downloads dependencies.
+
+A required failure (`FAIL`) returns exit code 1. Otherwise the command returns
+0. `PASS` means success, `WARN` flags conditions such as local edits,
+`OPTIONAL` marks an optional provider or missing upstream, and `SKIP` marks
+a check that could not run. Probe output is summarized without printing
+credentials or raw errors. No elevated privileges are needed.

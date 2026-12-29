@@ -44,4 +44,4 @@ skills-sync target="both":
     python3 scripts/skills.py sync {{quote(target)}}
 
 doctor:
-    python3 scripts/doctor.py
+    python3 -B scripts/doctor.py

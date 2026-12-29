@@ -1,10 +1,10 @@
 """Read-only, bounded diagnostics for a Software Factory checkout."""
-import json
+import http.client
+from contextlib import chdir, closing
 import os
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
 from urllib.parse import urlparse
@@ -30,10 +30,12 @@ def probe(args, timeout=TIMEOUT, cwd=None):
     try:
         result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                text=True, timeout=timeout, check=False,
-                                env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+                                text=True, errors="replace", timeout=timeout, check=False,
+                                env=dict(os.environ, GIT_TERMINAL_PROMPT="0",
+                                         GIT_OPTIONAL_LOCKS="0", GH_PROMPT_DISABLED="1",
+                                         GCM_INTERACTIVE="Never"))
         return result.returncode == 0, result.stdout[:4096]
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired, ValueError):
         return False, ""
 
 
@@ -53,8 +55,9 @@ def add_tool(checks, name, command, category="System", version_args=("--version"
     if ok:
         checks.append(Check(category, name, "PASS", version(output)))
     else:
-        checks.append(Check(category, name, "WARN", "Installed; version probe unavailable"))
-    return True
+        checks.append(Check(category, name, "FAIL" if required else "OPTIONAL",
+                            "Installed but unavailable", f"Check {name} executable and permissions."))
+    return ok
 
 
 def local_repo():
@@ -89,11 +92,16 @@ def repository_checks(checks, root):
     if not repo:
         checks.append(Check(category, "Repository access", "SKIP", "No GitHub repository identified"))
         return
-    # The body is discarded. Only the exit code is used, preserving scoped auth.
-    ok, _ = probe(["factory-app", "gh", "api", f"repos/{repo}"], timeout=TIMEOUT, cwd=root)
-    checks.append(Check(category, "Repository access", "PASS", "Read-only metadata request succeeded") if ok else
-                  Check(category, "Repository access", "FAIL", "GitHub metadata request failed",
-                        "Check repository access with the configured factory-app authentication."))
+    # Prefer the scoped app wrapper when installed; never fall back after failure.
+    client = ["factory-app", "gh"] if shutil.which("factory-app") else ["gh"]
+    if not shutil.which(client[0]):
+        ok = False
+    else:
+        ok, _ = probe([*client, "api", f"repos/{repo}"], timeout=12, cwd=root)
+    checks.append(Check(category, "Authentication/access", "PASS",
+                        "Configured GitHub authentication and read access succeeded") if ok else
+                  Check(category, "Authentication/access", "FAIL", "GitHub metadata request failed",
+                        "Check the configured GitHub login and repository access."))
 
 
 def repository_health(checks, root):
@@ -102,9 +110,14 @@ def repository_health(checks, root):
                        Check("Repository", "Working tree", "SKIP", "No repository"),
                        Check("Repository", "Upstream", "SKIP", "No repository")])
         return
-    ok, branch = probe(["git", "branch", "--show-current"], cwd=root)
+    ok, branch = probe(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root)
     branch = branch.strip()
-    safe_branch = branch if re.fullmatch(r"[A-Za-z0-9._/-]{1,80}", branch) else "Branch detected"
+    if ok and branch == "HEAD":
+        hash_ok, commit = probe(["git", "rev-parse", "--short", "HEAD"], cwd=root)
+        safe_branch = (f"Detached at {commit.strip()}" if hash_ok and
+                       re.fullmatch(r"[a-f0-9]{4,40}", commit.strip()) else "Detached HEAD")
+    else:
+        safe_branch = branch if re.fullmatch(r"[A-Za-z0-9._/-]{1,80}", branch) else "Branch detected"
     checks.append(Check("Repository", "Branch", "PASS", safe_branch) if ok else
                   Check("Repository", "Branch", "WARN", "Branch unavailable"))
     ok, changes = probe(["git", "status", "--porcelain"], cwd=root)
@@ -115,7 +128,9 @@ def repository_health(checks, root):
     else:
         checks.append(Check("Repository", "Working tree", "PASS", "Clean"))
     ok, upstream = probe(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], cwd=root)
-    checks.append(Check("Repository", "Upstream", "PASS", "Tracking configured") if ok else
+    upstream = upstream.strip()
+    safe_upstream = upstream if re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", upstream) else "Tracking configured"
+    checks.append(Check("Repository", "Upstream", "PASS", safe_upstream) if ok else
                   Check("Repository", "Upstream", "OPTIONAL", "No upstream configured"))
 
 
@@ -127,31 +142,33 @@ def skills_checks(checks, root, home=None):
         checks.append(Check(category, "Managed skills", "SKIP", "No repository"))
         return
     try:
-        entries, custom = skills.collect(resolve=False)
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        with chdir(root):
+            entries, custom = skills.collect(resolve=False)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         checks.append(Check(category, "Lockfile", "FAIL", "Invalid or unavailable skills lock",
                             "Run the skill validation workflow and repair the lockfile."))
-        checks.append(Check(category, "Managed skills", "FAIL", "Managed skill missing or changed",
-                            "Review the managed skill installation; run the authorized skills sync if needed."))
+        checks.append(Check(category, "Managed skills", "SKIP", "No valid skill inventory"))
         return
     checks.append(Check(category, "Lockfile", "PASS", "Valid pinned lock"))
-    try:
-        installed = home / ".agents" / "skills"
-        for entry in entries.values():
-            path = installed / skills.pinned_path(entry)
-            if path.is_symlink() or not path.is_dir():
-                raise ValueError
-            skills.validate(entry, tree(path))
-        for name, files in custom.items():
-            path = installed / name
-            if path.is_symlink() or not path.is_dir() or tree(path) != files:
-                raise ValueError
-    except (OSError, ValueError, KeyError, TypeError):
-        checks.append(Check(category, "Managed skills", "FAIL", "Managed skill missing or changed",
-                            "Review the managed skill installation; run the authorized skills sync if needed."))
-    else:
-        count = len(entries) + len(custom)
-        checks.append(Check(category, "Managed skills", "PASS", f"{count}/{count} verified"))
+    installed = home / ".agents" / "skills"
+    issues = []
+    for name in sorted(set(entries) | set(custom)):
+        path = installed / name
+        try:
+            if installed.parent.is_symlink() or installed.is_symlink() or path.is_symlink():
+                issues.append(f"{name} linked")
+            elif not (path / "SKILL.md").is_file():
+                issues.append(f"{name} missing")
+            elif name in entries:
+                skills.validate(entries[name], tree(path))
+            elif tree(path) != custom[name]:
+                issues.append(f"{name} modified")
+        except (OSError, ValueError, KeyError, TypeError):
+            issues.append(f"{name} modified or unreadable")
+    count = len(entries) + len(custom)
+    checks.append(Check(category, "Managed skills", "FAIL" if issues else "PASS",
+                        ", ".join(issues) or f"{count}/{count} verified",
+                        "Review local edits before an authorized skills sync."))
 
 
 def add_auth_check(checks, label, executable, args, optional=True):
@@ -160,11 +177,29 @@ def add_auth_check(checks, label, executable, args, optional=True):
         checks.append(Check("AI providers", label, "OPTIONAL" if optional else "FAIL",
                             "CLI unavailable", f"Install {label} only if this provider is required."))
         return False
-    ok, _ = probe([path, *args])
-    checks.append(Check("AI providers", label, "PASS", "Authentication available") if ok else
+    ok, output = probe([path, *args])
+    authenticated = ok
+    if label == "OpenCode":
+        authenticated = ok and bool(re.search(r"\b[1-9]\d*\s+credentials?\b", output, re.I))
+    detail = ("Authentication available" if authenticated else
+              "Available without authentication" if label == "OpenCode" and ok else
+              "Authentication unavailable")
+    checks.append(Check("AI providers", label, "PASS", detail) if authenticated else
                   Check("AI providers", label, "OPTIONAL" if optional else "FAIL",
-                        "Authentication unavailable", f"Sign in to {label} if you plan to use it."))
-    return True
+                        detail, "Free models can work without sign-in." if label == "OpenCode" and ok else
+                        f"Sign in to {label} if you plan to use it."))
+    return authenticated or (label == "OpenCode" and ok)
+
+
+def t3_available(scheme, host, port):
+    client = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    try:
+        with closing(client(host, port, timeout=TIMEOUT)) as connection:
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            return response.status == 200 and b"<title>T3 Code" in response.read(65536)
+    except (http.client.HTTPException, OSError, ValueError):
+        return False
 
 
 def run_checks(root=None, home=None):
@@ -186,33 +221,40 @@ def run_checks(root=None, home=None):
                                 "Install the Docker Compose plugin using the host's approved setup."))
         else:
             add_tool(checks, name, command, version_args=args)
-    ok, _ = probe(["docker", "info"])
-    checks.append(Check("System", "Docker service", "PASS", "Available") if ok else
-                  Check("System", "Docker service", "WARN", "Installed; daemon unavailable",
-                        "Start Docker using the host's normal service controls."))
+    docker = shutil.which("docker")
+    if docker:
+        ok, _ = probe([docker, "info"])
+        checks.append(Check("System", "Docker service", "PASS", "Available") if ok else
+                      Check("System", "Docker service", "FAIL", "Installed; daemon unavailable",
+                            "Start Docker using the host's normal service controls."))
+    else:
+        checks.append(Check("System", "Docker service", "SKIP", "Docker executable missing"))
 
     t3 = add_tool(checks, "T3", ["t3"], "Development sessions", version_args=("--version",))
     server = os.getenv("T3_SERVER_URL", "http://127.0.0.1:3773")
-    parsed = urlparse(server)
-    if parsed.scheme not in ("http", "https") or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+    try:
+        parsed = urlparse(server)
+        host, port = parsed.hostname, parsed.port
+    except ValueError:
+        parsed, host, port = None, None, None
+    reachable = False
+    if not parsed or parsed.scheme not in ("http", "https") or host not in ("127.0.0.1", "localhost", "::1"):
         checks.append(Check("Development sessions", "T3 server", "SKIP", "No safe local endpoint configured"))
     else:
-        try:
-            with socket.create_connection((parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)),
-                                          timeout=TIMEOUT):
-                reachable = True
-        except OSError:
-            reachable = False
+        reachable = t3_available(parsed.scheme, host, port)
         checks.append(Check("Development sessions", "T3 server", "PASS", "Reachable") if reachable else
-                      Check("Development sessions", "T3 server", "WARN", "Unavailable",
-                            "Start or connect to the local T3 server."))
-    checks.append(Check("Development sessions", "Agent sessions", "PASS", "T3 CLI available") if t3 else
-                  Check("Development sessions", "Agent sessions", "FAIL", "T3 CLI unavailable",
-                        "Install T3 using the host's approved setup."))
+                      Check("Development sessions", "T3 server", "FAIL", "Unavailable",
+                            "Check the T3 service and loopback URL."))
 
-    add_auth_check(checks, "Codex", "codex", ["login", "status"])
-    add_auth_check(checks, "OpenCode", "opencode", ["auth", "list"])
-    add_auth_check(checks, "Claude Code", "claude", ["auth", "status"])
+    providers = [
+        add_auth_check(checks, "Codex", "codex", ["login", "status"]),
+        add_auth_check(checks, "OpenCode", "opencode", ["auth", "list"]),
+        add_auth_check(checks, "Claude Code", "claude", ["auth", "status"]),
+    ]
+    ready = t3 and reachable and any(providers)
+    checks.append(Check("Development sessions", "Agent sessions", "PASS" if ready else "FAIL",
+                        "Local prerequisites available" if ready else "Prerequisites unavailable",
+                        "Check T3 and configure at least one provider or free OpenCode model."))
 
     root = root if root is not None else local_repo()
     repository_checks(checks, root)
