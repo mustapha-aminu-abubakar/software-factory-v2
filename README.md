@@ -76,6 +76,22 @@ Use the [application guidance](templates/applications/base/AGENTS.md#adaptive-sp
 
 Reuse skills available on the executing machine. For unclear requirements, use grill-me if its grilling dependency is available, otherwise ask focused questions in T3. For design, use archify when a diagram clarifies dependencies. Use an installed planning or decomposition skill if available. Otherwise outline the plan in T3 and capture independently assignable work in GitHub Issues. Keep the specification as the shared reference instead of duplicating it in each issue.
 
+## Factory skill selection
+
+| Skill | When to use it |
+| --- | --- |
+| `grill-me` | Request a design interview before committing to a plan. Keep its `grilling` dependency installed alongside it. |
+| `archify` | Explain architecture or a workflow with a diagram when it helps a decision. |
+| `archify-pr` | Request a visual walkthrough of a diff. Use the companion `archify` renderer. |
+| `leaving-pr-comments` | Attribute authorized GitHub comments and check for private information before posting. |
+| `independent-review` | Have a separate reviewer check the current PR revision against acceptance criteria. |
+
+The interview skills come from [mattpocock/skills](https://github.com/mattpocock/skills)
+under the [MIT license](third-party/mattpocock-skills-LICENSE). Both diagram skills
+come from [tt-a1i/archify](https://github.com/tt-a1i/archify) with notices in their
+installed directories. Use Node.js 18 or newer for diagram rendering. The two review and
+comment skills are maintained in `agents/skills/`.
+
 ## Skill synchronization
 
 The four commands below manage only factory skills defined in
@@ -89,22 +105,29 @@ Add custom factory skills under
 `agents/skills/<name>/SKILL.md`. Use the directory name as the skill name.
 For third-party dependencies, use GitHub owner/repository sources with the
 pinned skills.sh CLI. Install Just, Python 3, Git and Ansible Core on the
-controller. Node.js and npx are needed only for add and update.
+controller. Node.js and npx are needed for add and update.
 
 | Command | Effect |
 | --- | --- |
-| `just skills-add mattpocock/skills grill-me` | Add one named project dependency. This example also needs `just skills-add mattpocock/skills grilling`. |
+| `just skills-add mattpocock/skills grill-me` | Example for a fresh collection. Both this skill and its dependency are already pinned. |
 | `just skills-remove grill-me` | Remove one dependency from the project. Delete a custom directory in Git to retire a custom skill. |
-| `just skills-update` | Refresh all locked dependencies in staging, then replace the snapshots and lock entries. |
+| `just skills-update` | Resolve all dependencies with skills.sh, cache verified files and replace the lock only after all succeed. |
 | `just skills-sync [target]` | Omit the target for both. Use `laptop` for the current user or `factory` for the Oracle sessions account only. |
 
-Review new files with `git status --short -uall`. Inspect the source, license,
-scripts, dependencies and permissions before committing `.agents/skills/`
-and `skills-lock.json` together. The lock tracks source, commit and content
-hash. Sync uses the reviewed files offline and rejects mismatches. Never
-copy global skills into the repository. Keep personal skills separate.
-Add and update install project files that local agents can discover immediately.
-Review untrusted libraries in an isolated checkout first.
+Commit only `skills-lock.json` for third-party dependency changes. Review each
+source, commit, skill path, license and content hash. Inspect the pinned code
+before syncing. Keep custom skills in Git. Never import personal skills.
+The add and update commands use a temporary project and populate the
+controller cache. Removing a dependency drops its pin and leaves the cache
+available for other checkouts. Sync handles retirement on the selected accounts.
+
+The cache lives under `$XDG_CACHE_HOME/software-factory-v2/skills`, defaulting
+to `~/.cache/software-factory-v2/skills`. On a cache miss, sync needs GitHub
+access to fetch the exact commit. It checks the skills.sh folder hash before
+caching and again on every reuse. A warm cache supports offline dependency
+resolution. Remote distribution still needs SSH. A mismatch stops sync before
+distribution. Inspect the affected cache entry and move it aside before
+retrying online. Clearing this cache never removes installed skills.
 
 Run sync from a trusted checkout after owner authorization. For Oracle,
 configure one host under `[sessions]` in ignored `hosts.ini` with SSH and
