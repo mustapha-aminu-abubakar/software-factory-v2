@@ -1,4 +1,4 @@
-"""Manage the project-local skills.sh snapshot and distribute it with Ansible."""
+"""Manage the project skills.sh lockfile and distribute it with Ansible."""
 import argparse
 import base64
 import hashlib
@@ -24,9 +24,9 @@ def source_ok(source):
 
 
 def validate(entry, files):
-    source_ok(entry["source"])
-    if entry["sourceType"] != "github" or not re.fullmatch("[a-f0-9]{40}", entry["commit"]):
-        raise ValueError("Expected a pinned GitHub commit")
+    pinned_path(entry)
+    if "SKILL.md" not in files:
+        raise ValueError("Missing SKILL.md")
     # skills.sh v2 folder hash: sorted paths and length-prefixed content.
     checksum = hashlib.sha256()
     for path, (encoded, _) in sorted(files.items()):
@@ -38,7 +38,72 @@ def validate(entry, files):
         raise ValueError(f"Snapshot differs from lock for {entry['source']}")
 
 
-def collect():
+def pinned_path(entry):
+    source_ok(entry["source"])
+    if entry["sourceType"] != "github" or not re.fullmatch("[a-f0-9]{40}", entry["commit"]):
+        raise ValueError("Expected a pinned GitHub commit")
+    path = Path(entry["skillPath"])
+    if (path.is_absolute() or ".." in path.parts or ".git" in path.parts
+            or path.name != "SKILL.md" or not re.fullmatch("[a-f0-9]{64}", entry["computedHash"])):
+        raise ValueError("Invalid skill path or hash")
+    return path.parent
+
+
+def download(entry, tmp):
+    """Fetch the locked commit and materialize only the requested skill."""
+    folder = pinned_path(entry)
+    repo = tmp / "repo"
+
+    def git(*args):
+        subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), *args],
+                       env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), check=True)
+
+    repo.mkdir()
+    git("init", "-q")
+    git("remote", "add", "origin", f"https://github.com/{entry['source']}.git")
+    git("fetch", "-q", "--depth=1", "--filter=blob:none", "--no-tags",
+        "origin", entry["commit"])
+    # Sparse branch checkout batches missing blobs into one network request.
+    if folder != Path("."):
+        git("sparse-checkout", "set", "--cone", "--", str(folder))
+    git("checkout", "-q", "--detach", entry["commit"])
+    if folder == Path("."):
+        shutil.rmtree(repo / ".git")
+    skill = repo / folder
+    if skill.resolve() != skill:
+        raise ValueError("Linked path in downloaded skill")
+    return skill
+
+
+def cached(entry, installed=None):
+    pinned_path(entry)
+    base = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache")
+    if not base.is_absolute():
+        raise ValueError("Use an absolute XDG_CACHE_HOME")
+    root = base / "software-factory-v2" / "skills"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()
+    dest = root / key
+    if dest.exists() or dest.is_symlink():
+        files = tree(dest)
+        try:
+            validate(entry, files)
+        except ValueError as exc:
+            raise ValueError(f"Invalid cached skill at {dest}: {exc}") from exc
+        return files
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        stage = Path(tmp)
+        if installed is None:
+            folder = download(entry, stage)
+        else:
+            folder = shutil.copytree(installed, stage / "skill", symlinks=True)
+        files = tree(folder)
+        validate(entry, files)
+        folder.rename(dest)
+        return files
+
+
+def collect(resolve=True):
     if LOCK.is_symlink():
         raise ValueError("Refusing a linked skills lock")
     lock = json.loads(LOCK.read_text())
@@ -46,20 +111,19 @@ def collect():
         raise ValueError("Unsupported skills lock format")
     entries = lock["skills"]
     skills = {}
-    for root in (CUSTOM, VENDOR):
-        if root.parent.is_symlink() or root.is_symlink():
-            raise ValueError(f"Unsafe source {root}")
-        folders = list(root.iterdir()) if root.exists() else []
-        if root == VENDOR and {p.name for p in folders} != set(entries):
-            raise ValueError("Project skills and lock names differ")
-        for folder in folders:
-            name = name_ok(folder.name)
-            files = tree(folder)
-            if name in skills or "SKILL.md" not in files:
-                raise ValueError(f"Duplicate or incomplete skill: {name}")
-            if root == VENDOR:
-                validate(entries[name], files)
-            skills[name] = files
+    if CUSTOM.parent.is_symlink() or CUSTOM.is_symlink():
+        raise ValueError(f"Unsafe source {CUSTOM}")
+    for folder in CUSTOM.iterdir() if CUSTOM.exists() else []:
+        name = name_ok(folder.name)
+        files = tree(folder)
+        if name in entries or "SKILL.md" not in files:
+            raise ValueError(f"Duplicate or incomplete skill: {name}")
+        skills[name] = files
+    for name, entry in entries.items():
+        name_ok(name)
+        pinned_path(entry)
+        if resolve:
+            skills[name] = cached(entry)
     return entries, skills
 
 
@@ -76,14 +140,13 @@ def fetch(stage, source, name):
     files = tree(folder)
     if entry["source"].lower() != source.lower() or "SKILL.md" not in files:
         raise ValueError("Unexpected source or skill")
-    validate(entry, files)
     return entry, folder
 
 
 def edit(action, entries, skills, name=None, source=None):
     requests = {}
     if action == "add":
-        if name_ok(name) in skills:
+        if name_ok(name) in skills or name in entries:
             raise ValueError("Skill already exists")
         requests[name] = source_ok(source)
     elif action == "remove":
@@ -93,22 +156,12 @@ def edit(action, entries, skills, name=None, source=None):
     else:
         requests = {key: value["source"] for key, value in entries.items()}
     with tempfile.TemporaryDirectory(dir=".") as tmp:
-        staged = {}
         for key, repo in requests.items():
-            entries[key], staged[key] = fetch(Path(tmp) / key, repo, key)
-        # Complete and validate every download before replacing project files.
-        if staged:
-            VENDOR.mkdir(parents=True, exist_ok=True)
-        for key in ([name] if action == "remove" else staged):
-            dest = VENDOR / key
-            if dest.exists():
-                shutil.rmtree(dest)
-            if key in staged:
-                staged[key].rename(dest)
+            entries[key], installed = fetch(Path(tmp) / key, repo, key)
+            cached(entries[key], installed)
         new = Path(tmp) / LOCK
         new.write_text(json.dumps({"version": 2, "skills": entries}, indent=2, sort_keys=True) + "\n")
         new.replace(LOCK)
-    collect()
 
 
 def sync(target, skills):
@@ -146,7 +199,7 @@ if __name__ == "__main__":
     commands.add_parser("update")
     commands.add_parser("sync").add_argument("target", choices=["both", "factory", "laptop"])
     args = vars(parser.parse_args())
-    entries, skills = collect()
+    entries, skills = collect(resolve=args["action"] == "sync")
     if args["action"] == "sync":
         sync(args["target"], skills)
     else:

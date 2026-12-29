@@ -1,3 +1,4 @@
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -20,6 +21,10 @@ class Skills(unittest.TestCase):
         self.home = Path(tmp.name) / "account"
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(tmp.name)
+        self.cache = Path(tmp.name) / "cache"
+        env = patch.dict(os.environ, XDG_CACHE_HOME=str(self.cache))
+        env.start()
+        self.addCleanup(env.stop)
         self.root = self.home / ".agents/skills"
         self.source = Path("agents/skills/example")
         self.source.mkdir(parents=True)
@@ -73,19 +78,80 @@ class Skills(unittest.TestCase):
             skills.edit("remove", {}, self.desired, "example")
         with self.assertRaises(ValueError):
             skills.edit("add", {}, self.desired, "example", "foo/bar")
-        entry = dict(source="foo/bar", sourceType="github", commit="a"*40, computedHash="bad")
+        entry = dict(self.dependency(), computedHash="0"*64)
         with self.assertRaisesRegex(ValueError, "differs"):
             skills.validate(entry, tree(self.source))
         entry["commit"] = "main"
         with self.assertRaisesRegex(ValueError, "pinned"):
             skills.validate(entry, tree(self.source))
 
-    def test_failed_update_preserves_snapshot(self):
+    def dependency(self):
+        return dict(source="team/repo", sourceType="github", commit="a"*40,
+                    skillPath="tools/demo/SKILL.md",
+                    computedHash=hashlib.sha256(b"SKILL.md\x005\x00first").hexdigest())
+
+    def test_cache_cold_warm_and_modified(self):
+        entry = self.dependency()
+
+        def checkout(pin, tmp):
+            self.assertEqual(pin, entry)
+            return shutil.copytree(self.source, tmp / "download")
+        with patch("skills.download", side_effect=checkout) as download:
+            self.assertEqual(skills.cached(entry), tree(self.source))
+            self.assertEqual(skills.cached(entry), tree(self.source))
+            next(self.cache.rglob("SKILL.md")).write_text("tampered")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                skills.cached(entry)
+            download.assert_called_once()
+
+    def test_download_uses_pinned_commit(self):
+        repo = Path.cwd() / "upstream"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+        git("init", "-q")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.invalid")
+        skill = repo / "tools/demo"
+        shutil.copytree(self.source, skill)
+        git("add", ".")
+        git("commit", "-qm", "locked")
+        entry = dict(self.dependency(), commit=git("rev-parse", "HEAD"))
+        (skill / "SKILL.md").write_text("new upstream content")
+        git("commit", "-qam", "newer")
+        with patch.dict(os.environ, GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",
+                        GIT_CONFIG_KEY_0=f"url.{repo.as_uri()}.insteadOf",
+                        GIT_CONFIG_VALUE_0="https://github.com/team/repo.git"):
+            self.assertEqual(skills.cached(entry), tree(self.source))
+
+    def test_bad_download_never_enters_cache(self):
+        entry = self.dependency()
+        with patch("skills.download", return_value=self.source):
+            with self.assertRaisesRegex(ValueError, "differs"):
+                skills.cached(dict(entry, computedHash="0"*64))
+        self.assertFalse(list(self.cache.rglob("SKILL.md")))
+        for path in ("../SKILL.md", "/root/SKILL.md", ".git/SKILL.md"):
+            with self.assertRaises(ValueError):
+                skills.cached(dict(entry, skillPath=path))
+
+    def test_lock_only_lifecycle(self):
+        with patch("skills.fetch", return_value=(self.dependency(), self.source)):
+            skills.edit("add", {}, {}, "demo", "team/repo")
+        with patch("skills.download", side_effect=AssertionError("offline")):
+            entries, desired = skills.collect()
+            self.assertEqual(desired["demo"], tree(self.source))
+            self.assertFalse(skills.VENDOR.exists())
+            skills.edit("remove", entries, desired, "demo")
+            self.assertNotIn("demo", skills.collect()[1])
+
+    def test_failed_update_preserves_lock(self):
         entries = {"first": {"source": "team/a"}, "second": {"source": "team/b"}}
         path = skills.VENDOR / "first"
         shutil.copytree(self.source, path)
         before = skills.LOCK.read_bytes()
-        with patch("skills.fetch", side_effect=[({}, self.source), ValueError("bad source")]):
+        with patch("skills.fetch", side_effect=[(self.dependency(), self.source), ValueError("bad source")]):
             with self.assertRaisesRegex(ValueError, "bad source"):
                 skills.edit("update", entries, {})
         self.assertEqual(tree(path), tree(self.source))

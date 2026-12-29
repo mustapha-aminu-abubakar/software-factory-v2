@@ -9,3 +9,4 @@ hosts.ini
 inventory.generated.ini
 crash.log
 __pycache__/
+/.agents/skills/
