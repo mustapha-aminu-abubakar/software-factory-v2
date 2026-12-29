@@ -147,3 +147,26 @@ beside the ledger. Review those backups manually before discarding them.
 Verify discovery in a fresh T3 session.
 
 Run `python3 -m unittest discover -s tests` for regression checks.
+
+## Environment diagnostics
+
+Run `just doctor` from a checkout to review local readiness. It makes bounded,
+read-only checks for Git, mise, Just, Ansible, Docker and Compose; the local T3
+CLI and loopback server; provider CLI authentication status; GitHub repository
+access through `factory-app gh api`; the skills lock and installed factory
+skills; and repository health. Provider checks run independently. OpenCode
+without authentication is reported as optional because free models can work
+without sign-in. The server endpoint defaults to `http://127.0.0.1:3773`; set
+`T3_SERVER_URL` to another loopback endpoint when the local setup uses a
+different port. Remote access is not probed.
+
+`[PASS]` means the check succeeded, `[FAIL]` means a required check failed,
+`[WARN]` means an installed service or repository condition needs attention,
+`[OPTIONAL]` marks an optional provider or unconfigured upstream, and `[SKIP]`
+means a dependent check could not run. Only failures produce exit code 1;
+warnings and optional checks do not. Probe errors and command output are
+discarded, and version text is reduced to a short version token. The command
+does not install or repair software, modify configuration, request model
+inference, or read credential files. Provider authentication status commands
+run with their output discarded. If a check fails, follow its remediation and
+inspect private diagnostics locally when needed.

@@ -42,3 +42,6 @@ skills-update:
 
 skills-sync target="both":
     python3 scripts/skills.py sync {{quote(target)}}
+
+doctor:
+    python3 scripts/doctor.py
