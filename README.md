@@ -147,3 +147,32 @@ beside the ledger. Review those backups manually before discarding them.
 Verify discovery in a fresh T3 session.
 
 Run `python3 -m unittest discover -s tests` for regression checks.
+
+## Environment diagnostics
+
+Run `just doctor` from the checkout with Python 3.11 or newer. This read-only
+check reports versions and suggested fixes without installing software,
+syncing skills, launching an agent or requesting inference.
+
+- Required tools include Git, mise, Just, Ansible, Docker with a reachable
+  daemon and Compose, and the T3 CLI. If Docker is installed but unavailable,
+  check your daemon and current Docker context.
+- T3 must serve its web interface at `http://127.0.0.1:3773` or the loopback
+  origin in `T3_SERVER_URL`. Check the service and port if detection fails.
+  The probe looks for the T3 Code page title. It does not verify mobile access.
+- Codex, OpenCode and Claude Code are individually optional. At least one
+  provider must be available. An accessible OpenCode credential listing permits
+  free use without a login. This is a prerequisite check only. It cannot prove
+  model availability, provider configuration inside T3 or remaining quota.
+- A Git checkout with a GitHub origin and authenticated metadata access is
+  required. Check `factory-app verify` when the helper is installed. A failed
+  App check never falls back to personal credentials. Otherwise check your
+  laptop GitHub CLI login. Network failures can also block this check.
+- The lockfile and installed factory skills must match. Inspect local changes
+  before authorizing a sync. The diagnostic never downloads dependencies.
+
+A required failure (`FAIL`) returns exit code 1. Otherwise the command returns
+0. `PASS` means success, `WARN` flags conditions such as local edits,
+`OPTIONAL` marks an optional provider or missing upstream, and `SKIP` marks
+a check that could not run. Probe output is summarized without printing
+credentials or raw errors. No elevated privileges are needed.
