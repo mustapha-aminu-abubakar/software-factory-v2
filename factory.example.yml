@@ -9,13 +9,14 @@ development:
 # For multiple hosts, use the same shape. These can share one provider or mix
 # providers; provider preferences never require cloud credentials.
 # defaults:
-#   ssh:
-#     user: ubuntu
-#     port: 22
-#   repositories: [example/shared]
-#   providers: [codex, opencode]
-#   tools:
-#     node: "22"
+#   shared:
+#     ssh: {user: ubuntu, port: 22}
+#   development:
+#     repositories: [example/shared]
+#     providers: [codex, opencode]
+#     tools: {node: "22"}
+#   applications:
+#     ssh: {user: deploy}
 # development:
 #   servers:
 #     - name: dev-a

@@ -1,10 +1,10 @@
-# P1 controller/runtime versions are intentionally explicit and inspectable.
-# Checksums are recorded for downloaded artifacts only; current P1 bootstrap
-# installs no downloaded binaries or system packages.
+# Exact controller versions tested by this repository. Bootstrap rejects drift.
 schema: 1
 tested:
   python: "3.12.3"
   ansible-core: "2.16.3"
   pyyaml: "6.0.1"
 integrity:
-  method: "Prerequisites are consumed from the OS package manager's signed repository metadata. No artifacts are downloaded or installed by bootstrap.sh."
+  sha256:
+    factory.example.yml: "e2ef09b92992676d8b8ea26fd455391a2da23f1b061ca4a1c3e129bdd6184b2b"
+    scripts/factory.py: "f3642e8efb661a5585b3d5c284bf9c20dec666ffa98264219aa79b63b915fe5b"

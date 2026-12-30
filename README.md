@@ -59,9 +59,9 @@ OpenCode         1.19.6
 
 ## Existing development servers
 
-Copy `factory.example.yml` to the ignored `factory.yml`, then set its SSH aliases and repository list. `./bootstrap.sh` checks for Python, PyYAML and Ansible, validates the file and creates `inventory.generated.ini` with mode `0600`. It does not install packages or contact a host. Add shared defaults and per-server overrides as needed; the same schema supports several servers with shared or mixed provider preferences and an optional separate applications host.
+Copy `factory.example.yml` to the ignored `factory.yml`, then set its SSH aliases and repository list. `./bootstrap.sh [SERVER[,SERVER]|all]` checks exact controller pins and SHA-256 digests, validates the file and creates `inventory.factory.yml` with mode `0600`. It forwards the optional selection and does not install packages or contact a host. Add shared, development and application defaults plus per-server overrides as needed; development defaults do not flow to application hosts.
 
-`just factory-inventory dev-b` previews and writes inventory for only `dev-b`; `just factory-inventory all` explicitly selects every configured host. With more than one development server, a selection is required. `just preflight dev-b` runs read-only SSH, OS, architecture, resource and machine-identity checks. The existing OpenTofu `just inventory` recipe remains unchanged.
+`just factory-inventory dev-b` previews and writes inventory for only `dev-b`; `just factory-inventory all` explicitly selects every development host. With more than one development server, a selection is required. `just preflight dev-b` checks identity across all configured roles, then runs read-only SSH, OS, architecture and resource checks for `dev-b`. The existing OpenTofu `just inventory` recipe and `inventory.generated.ini` remain unchanged.
 
 ## Operating constraints
 

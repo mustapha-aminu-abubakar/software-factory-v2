@@ -26,8 +26,8 @@ factory-inventory selection="":
     if [ -n {{quote(selection)}} ]; then python3 scripts/factory.py --select {{quote(selection)}} --write; else python3 scripts/factory.py --write; fi
 
 preflight selection="":
-    if [ -n {{quote(selection)}} ]; then python3 scripts/factory.py --select {{quote(selection)}} --write; else python3 scripts/factory.py --write; fi
-    ansible-playbook -i inventory.generated.ini preflight.yml
+    if [ -n {{quote(selection)}} ]; then python3 scripts/factory.py --preflight --select {{quote(selection)}} --inventory inventory.factory.yml --write; else python3 scripts/factory.py --preflight --inventory inventory.factory.yml --write; fi
+    if [ -n {{quote(selection)}} ]; then ansible-playbook -i inventory.factory.yml preflight.yml -e factory_selected={{quote(selection)}}; else ansible-playbook -i inventory.factory.yml preflight.yml; fi
 
 configure:
     ansible-playbook -i hosts.ini site.yml

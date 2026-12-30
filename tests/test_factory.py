@@ -1,6 +1,9 @@
 import importlib.util
 import contextlib
 import io
+import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,14 +25,17 @@ class FactoryTests(unittest.TestCase):
         hosts = factory.load_config(ROOT / "factory.example.yml")
         self.assertEqual([host["name"] for host in hosts], ["dev-a"])
         self.assertEqual(factory.inventory(hosts), factory.inventory(hosts))
-        self.assertIn("[sessions]\ndev-a", factory.inventory(hosts))
-        self.assertIn("[apps]\n", factory.inventory(hosts))
+        self.assertIn("dev-a:", factory.inventory(hosts))
+        self.assertIn("sessions:", factory.inventory(hosts))
 
     def test_same_and_mixed_providers_and_host_overrides(self):
         content = """version: 1
 defaults:
-  ssh: {user: ubuntu, port: 22}
-  providers: [codex, opencode]
+  shared:
+    ssh: {user: ubuntu, port: 22}
+  development:
+    providers: [codex, opencode]
+    tools: {node: "22", python: "3.12"}
 development:
   servers:
     - {name: dev-a, ssh: azure-a, repositories: [example/a]}
@@ -37,6 +43,7 @@ development:
     - name: dev-b
       ssh: {host: hetzner-b, port: 2222, private_address: 100.64.0.2}
       providers: [claude]
+      tools: {node: "24"}
       repositories: [example/b]
 """
         with tempfile.TemporaryDirectory() as directory:
@@ -47,19 +54,37 @@ development:
         self.assertEqual(hosts[2]["ssh"]["user"], "ubuntu")
         self.assertEqual(hosts[2]["ssh"]["port"], 2222)
         self.assertEqual(hosts[2]["ssh"]["private_address"], "100.64.0.2")
+        self.assertEqual(hosts[2]["tools"], {"node": "24", "python": "3.12"})
         rendered = factory.inventory(hosts)
-        self.assertIn('ansible_host=\'"100.64.0.2"\'', rendered)
+        self.assertIn("ansible_host: 100.64.0.2", rendered)
         self.assertIn("factory_providers", rendered)
 
     def test_apps_only_and_separate_roles(self):
         content = """version: 1
 applications:
   servers: [{name: app-a, ssh: app-a}]
+defaults:
+  shared:
+    ssh: {user: ubuntu}
+  development:
+    repositories: [example/dev]
+    providers: [codex]
+    tools: {node: "22"}
+  applications:
+    ssh: {user: deploy}
 """
         with tempfile.TemporaryDirectory() as directory:
             hosts = factory.load_config(self.write_config(directory, content))
         self.assertEqual(factory.select_hosts(hosts, None), hosts)
-        self.assertIn("[apps]\napp-a", factory.inventory(hosts))
+        self.assertIn("app-a:", factory.inventory(hosts))
+        app = hosts[0]
+        self.assertEqual(app["repositories"], [])
+        self.assertEqual(app["providers"], [])
+        self.assertEqual(app["tools"], {})
+        self.assertEqual(app["ssh"]["user"], "deploy")
+        self.assertEqual(factory.host_vars(app)["factory_tools"], {})
+        with self.assertRaisesRegex(factory.ConfigError, "found no development"):
+            factory.select_hosts(hosts, "all")
 
     def test_selection_requires_explicit_multiple_and_rejects_invalid_choices(self):
         content = """version: 1
@@ -75,10 +100,12 @@ applications:
         with self.assertRaisesRegex(factory.ConfigError, "multiple development"):
             factory.select_hosts(hosts, None)
         self.assertEqual([h["name"] for h in factory.select_hosts(hosts, "dev-b")], ["dev-b"])
-        self.assertEqual([h["name"] for h in factory.select_hosts(hosts, "all")], ["dev-a", "dev-b", "app-a"])
+        self.assertEqual([h["name"] for h in factory.select_hosts(hosts, "all")], ["dev-a", "dev-b"])
         for selection, message in (("", "empty"), ("dev-a,", "empty"), ("dev-a,dev-a", "duplicate"), ("missing", "unknown"), ("app-a", "only development")):
             with self.subTest(selection=selection), self.assertRaisesRegex(factory.ConfigError, message):
                 factory.select_hosts(hosts, selection)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(factory.main(["--config", str(ROOT / "factory.example.yml"), "--select", ""]), 2)
 
     def test_rejects_unknown_fields_duplicate_names_and_bad_ports(self):
         cases = [
@@ -86,7 +113,7 @@ applications:
             ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: a}, {name: dev, ssh: b}]\n", "unique"),
             ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: {host: a, port: 70000}}]\n", "port"),
             ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: a, secret: x}]\n", "unknown field"),
-            ("version: 1\nversion: 1\ndevelopment:\n  servers: [{name: dev, ssh: a}]\n", "duplicate key"),
+            ("version: 1\nversion: 1\ndevelopment:\n  servers: [{name: dev, ssh: a}]\n", "invalid YAML"),
             ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: '-o ProxyCommand=bad'}]\n", "SSH alias"),
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -99,11 +126,88 @@ applications:
     def test_generated_inventory_is_private(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "inventory.ini"
+            path.write_text("old content", encoding="utf-8")
+            path.chmod(0o644)
             with contextlib.redirect_stdout(io.StringIO()):
                 result = factory.main(["--config", str(ROOT / "factory.example.yml"), "--inventory", str(path), "--write"])
             self.assertEqual(result, 0)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertIn("dev-a", path.read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(shutil.which("ansible-inventory"), "ansible-inventory is not installed")
+    def test_generated_yaml_inventory_round_trips_typed_vars_and_effective_environment(self):
+        content = """version: 1
+defaults:
+  shared: {ssh: {user: ubuntu}}
+  development: {providers: [codex], tools: {node: "22", python: "3.12"}}
+  applications: {ssh: {user: deploy}}
+development:
+  servers:
+    - {name: dev-a, ssh: {host: dev-a, port: 2222}, repositories: [example/a], tools: {node: "24"}}
+applications:
+  servers: [{name: app-a, ssh: app-a}]
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            config = self.write_config(directory, content)
+            path = Path(directory) / "inventory.factory.yml"
+            hosts = factory.load_config(config)
+            factory.write_private(path, factory.inventory(hosts))
+            result = subprocess.run(["ansible-inventory", "-i", str(path), "--list"], check=True,
+                                    capture_output=True, text=True)
+        hostvars = json.loads(result.stdout)["_meta"]["hostvars"]
+        dev = hostvars["dev-a"]
+        app = hostvars["app-a"]
+        self.assertIsInstance(dev["ansible_port"], int)
+        self.assertEqual(dev["ansible_port"], 2222)
+        self.assertEqual(dev["factory_repositories"], ["example/a"])
+        self.assertEqual(dev["factory_providers"], ["codex"])
+        self.assertEqual(dev["factory_tools"], {"node": "24", "python": "3.12"})
+        self.assertEqual(dev["factory_environment"], "dev-a")
+        self.assertEqual(app["factory_repositories"], [])
+        self.assertEqual(app["factory_providers"], [])
+        self.assertEqual(app["factory_tools"], {})
+        self.assertNotIn("factory_environment", app)
+
+    @unittest.skipUnless(shutil.which("ansible-playbook"), "ansible-playbook is not installed")
+    def test_preflight_detects_duplicate_machine_identity_across_roles_locally(self):
+        inventory = """all:
+  children:
+    sessions:
+      hosts:
+        synthetic-dev: {ansible_connection: local}
+    apps:
+      hosts:
+        synthetic-app: {ansible_connection: local}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "synthetic.yml"
+            path.write_text(inventory, encoding="utf-8")
+            result = subprocess.run(["ansible-playbook", "-i", str(path), str(ROOT / "preflight.yml")],
+                                    capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Duplicate machine identity detected", result.stdout + result.stderr)
+
+    def test_preview_and_yaml_errors_do_not_disclose_ssh_values(self):
+        secret_alias = "private-alias-do-not-print"
+        content = f"version: 1\ndevelopment:\n  servers: [{{name: dev-a, ssh: {secret_alias}}}]\n"
+        with tempfile.TemporaryDirectory() as directory:
+            config = self.write_config(directory, content)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(factory.main(["--config", str(config)]), 0)
+            self.assertNotIn(secret_alias, output.getvalue())
+            bad = self.write_config(directory, f"version: 1\nvalue: {secret_alias}: invalid\n")
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(factory.main(["--config", str(bad)]), 2)
+            self.assertNotIn(secret_alias, errors.getvalue())
+
+    def test_bootstrap_forwards_selection_and_checks_pinned_versions(self):
+        script = (ROOT / "bootstrap.sh").read_text(encoding="utf-8")
+        self.assertIn('selection_args=(--select "$1")', script)
+        self.assertGreaterEqual(script.count('"${selection_args[@]}"'), 2)
+        result = subprocess.run(["python3", str(ROOT / "scripts/bootstrap_check.py")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

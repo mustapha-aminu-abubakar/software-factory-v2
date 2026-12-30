@@ -6,8 +6,8 @@ import argparse
 import json
 import os
 import re
-import shlex
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -16,7 +16,8 @@ import yaml
 TOP_KEYS = {"version", "defaults", "development", "applications"}
 HOST_KEYS = {"name", "ssh", "repositories", "providers", "tools", "environment"}
 SSH_KEYS = {"host", "user", "port", "private_key", "bootstrap_address", "private_address"}
-DEFAULT_KEYS = {"ssh", "repositories", "providers", "tools"}
+DEFAULT_KEYS = {"shared", "development", "applications"}
+ROLE_DEFAULT_KEYS = {"ssh", "repositories", "providers", "tools"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 SSH_HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,252}$")
 SSH_USER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,31}$")
@@ -72,6 +73,39 @@ def merge_map(base, override, where):
     return merged
 
 
+def role_defaults(defaults, role):
+    shared = require_map(defaults.get("shared", {}) or {}, "defaults.shared")
+    local = require_map(defaults.get(role, {}) or {}, f"defaults.{role}")
+    unknown(shared, ROLE_DEFAULT_KEYS, "defaults.shared")
+    unknown(local, ROLE_DEFAULT_KEYS, f"defaults.{role}")
+    for source, label in ((shared, "defaults.shared"), (local, f"defaults.{role}")):
+        if "ssh" in source:
+            ssh = source["ssh"]
+            if isinstance(ssh, str):
+                ssh = {"host": ssh}
+            unknown(require_map(ssh, f"{label}.ssh"), SSH_KEYS, f"{label}.ssh")
+        if "tools" in source:
+            tools = require_map(source["tools"] or {}, f"{label}.tools")
+            unknown(tools, {"node", "python", "just", "mise", "codex", "claude", "opencode"}, f"{label}.tools")
+            for key, value in tools.items():
+                nonempty_string(value, f"{label}.tools.{key}")
+    merged = dict(shared)
+    merged.update(local)
+    if "ssh" in shared or "ssh" in local:
+        shared_ssh = shared.get("ssh", {})
+        local_ssh = local.get("ssh", {})
+        if isinstance(shared_ssh, str):
+            shared_ssh = {"host": shared_ssh}
+        if isinstance(local_ssh, str):
+            local_ssh = {"host": local_ssh}
+        merged["ssh"] = {**require_map(shared_ssh, "defaults.shared.ssh"),
+                         **require_map(local_ssh, f"defaults.{role}.ssh")}
+    if "tools" in shared or "tools" in local:
+        merged["tools"] = {**require_map(shared.get("tools", {}) or {}, "defaults.shared.tools"),
+                           **require_map(local.get("tools", {}) or {}, f"defaults.{role}.tools")}
+    return merged
+
+
 def normalize_ssh(value, defaults, where):
     inherited = defaults.get("ssh", {})
     if isinstance(inherited, str):
@@ -114,24 +148,24 @@ def normalize_list(value, where):
 def load_config(path):
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader)
-    except (OSError, UnicodeError, yaml.YAMLError) as exc:
-        raise ConfigError(f"cannot read YAML configuration: {exc}") from exc
+    except (OSError, UnicodeError) as exc:
+        raise ConfigError("cannot read YAML configuration") from exc
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        location = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise ConfigError(f"invalid YAML configuration{location}") from exc
     data = require_map(data, "configuration")
     unknown(data, TOP_KEYS, "configuration")
-    if data.get("version") != 1:
+    if type(data.get("version")) is not int or data.get("version") != 1:
         raise ConfigError("version must be 1")
     defaults = require_map(data.get("defaults", {}), "defaults")
     unknown(defaults, DEFAULT_KEYS, "defaults")
-    if "ssh" in defaults:
-        ssh = defaults["ssh"]
-        if isinstance(ssh, str):
-            defaults["ssh"] = {"host": nonempty_string(ssh, "defaults.ssh")}
-        else:
-            ssh = require_map(ssh, "defaults.ssh")
-            unknown(ssh, SSH_KEYS, "defaults.ssh")
-            defaults["ssh"] = ssh
+    for role_defaults_key in DEFAULT_KEYS - {"shared"}:
+        role_defaults_map = require_map(defaults.get(role_defaults_key, {}) or {}, f"defaults.{role_defaults_key}")
+        unknown(role_defaults_map, ROLE_DEFAULT_KEYS, f"defaults.{role_defaults_key}")
     hosts = []
     for role, section in (("development", "development"), ("applications", "applications")):
+        inherited = role_defaults(defaults, role)
         group = require_map(data.get(section, {}) or {}, section)
         unknown(group, {"servers"}, section)
         servers = group.get("servers", [])
@@ -145,23 +179,25 @@ def load_config(path):
             if not NAME.fullmatch(name):
                 raise ConfigError(f"{where}.name must be a safe inventory alias (letters, digits, dot, underscore, hyphen)")
             if "environment" in host:
+                if role != "development":
+                    raise ConfigError(f"{where}.environment is only valid for development servers")
                 env = nonempty_string(host["environment"], f"{where}.environment")
                 if not NAME.fullmatch(env):
                     raise ConfigError(f"{where}.environment must be a safe T3 environment name")
-            merged = {key: host.get(key, defaults.get(key)) for key in ("repositories", "providers")}
+            merged = {key: host.get(key, inherited.get(key)) for key in ("repositories", "providers")}
             repositories = normalize_list(merged["repositories"], f"{where}.repositories")
             providers = normalize_list(merged["providers"], f"{where}.providers")
-            tools = require_map(defaults.get("tools", {}) or {}, "defaults.tools")
+            tools = require_map(inherited.get("tools", {}) or {}, f"defaults.{role}.tools")
             tools = {**tools, **require_map(host.get("tools", {}) or {}, f"{where}.tools")}
             unknown(tools, {"node", "python", "just", "mise", "codex", "claude", "opencode"}, f"{where}.tools")
             tools = {nonempty_string(k, f"{where}.tools key"): nonempty_string(v, f"{where}.tools.{k}") for k, v in tools.items()}
-            hosts.append({"name": name, "role": role, "ssh": normalize_ssh(host.get("ssh"), defaults, where),
+            hosts.append({"name": name, "role": role, "ssh": normalize_ssh(host.get("ssh"), inherited, where),
                           "repositories": repositories, "providers": providers, "tools": tools,
                           "environment": host.get("environment")})
     names = [h["name"] for h in hosts]
     if len(names) != len(set(names)):
         raise ConfigError("server names must be unique across development and applications")
-    envs = [h["environment"] for h in hosts if h["environment"]]
+    envs = [h["environment"] or h["name"] for h in hosts if h["role"] == "development"]
     if len(envs) != len(set(envs)):
         raise ConfigError("T3 environment names must be unique")
     if not hosts:
@@ -178,7 +214,10 @@ def select_hosts(hosts, selection):
     if not selection.strip():
         raise ConfigError("selection is empty")
     if selection == "all":
-        return hosts
+        selected = [h for h in hosts if h["role"] == "development"]
+        if not selected:
+            raise ConfigError("selection 'all' found no development servers")
+        return selected
     requested = selection.split(",")
     if any(not item.strip() for item in requested):
         raise ConfigError("selection contains an empty name")
@@ -195,52 +234,75 @@ def select_hosts(hosts, selection):
 
 
 def inventory(hosts):
-    lines = ["[sessions]"]
-    lines += [host_line(h) for h in hosts if h["role"] == "development"]
-    lines += ["", "[apps]"]
-    lines += [host_line(h) for h in hosts if h["role"] == "applications"]
-    return "\n".join(lines) + "\n"
+    return yaml.safe_dump(
+        {"all": {"children": {
+            "sessions": {"hosts": {h["name"]: host_vars(h) for h in hosts if h["role"] == "development"}},
+            "apps": {"hosts": {h["name"]: host_vars(h) for h in hosts if h["role"] == "applications"}},
+        }}}, sort_keys=False, default_flow_style=False, allow_unicode=True,
+    )
 
 
-def host_line(host):
+def host_vars(host):
     ssh = host["ssh"]
     vars_ = {"ansible_host": ssh.get("private_address") or ssh.get("bootstrap_address") or ssh.get("host")}
     for key, target in (("user", "ansible_user"), ("port", "ansible_port"), ("private_key", "ansible_ssh_private_key_file")):
         if key in ssh:
             vars_[target] = ssh[key]
-    vars_["factory_ssh_alias"] = ssh["host"]
     vars_["factory_role"] = host["role"]
     vars_["factory_repositories"] = host["repositories"]
     vars_["factory_providers"] = host["providers"]
     vars_["factory_tools"] = host["tools"]
-    return host["name"] + " " + " ".join(
-        f"{key}={shlex.quote(json.dumps(value, separators=(',', ':'), ensure_ascii=False))}"
-        for key, value in vars_.items()
-    )
+    if host["role"] == "development":
+        vars_["factory_environment"] = host["environment"] or host["name"]
+    return vars_
+
+
+def write_private(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except Exception:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("factory.yml"))
     parser.add_argument("--select", help="explicit development targets: NAME[,NAME] or all")
-    parser.add_argument("--inventory", type=Path, default=Path("inventory.generated.ini"))
+    parser.add_argument("--inventory", type=Path, default=Path("inventory.factory.yml"))
+    parser.add_argument("--preflight", action="store_true", help="validate selection but include all roles for identity checks")
     parser.add_argument("--write", action="store_true", help="write private inventory (default: validate and preview only)")
     args = parser.parse_args(argv)
     try:
-        hosts = select_hosts(load_config(args.config), args.select)
+        all_hosts = load_config(args.config)
+        hosts = select_hosts(all_hosts, args.select)
         print("Resolved targets:")
         for host in hosts:
-            print(f"- {host['name']} ({host['role']}) via SSH alias {host['ssh']['host']}")
+            environment = f"; T3 environment {host['environment'] or host['name']}" if host["role"] == "development" else ""
+            print(f"- {host['name']} ({host['role']}){environment}")
         if args.write:
-            args.inventory.parent.mkdir(parents=True, exist_ok=True)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(args.inventory, flags, 0o600)
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(inventory(hosts))
+            write_private(args.inventory, inventory(all_hosts if args.preflight else hosts))
             print(f"Wrote private inventory: {args.inventory}")
     except ConfigError as exc:
         print(f"factory: error: {exc}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("factory: error: could not write private inventory", file=sys.stderr)
         return 2
     return 0
 

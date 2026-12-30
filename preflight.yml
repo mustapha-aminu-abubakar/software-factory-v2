@@ -1,6 +1,19 @@
 ---
-- name: Read-only preflight for explicitly selected factory hosts
+- name: Read-only identity validation across every configured role
   hosts: all
+  gather_facts: true
+  strategy: linear
+  tasks:
+    - name: Verify machine identity is unique across development and application hosts
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].ansible_facts.machine_id != ansible_facts.machine_id or item == inventory_hostname
+        fail_msg: "Duplicate machine identity detected among configured hosts."
+      loop: "{{ ansible_play_hosts_all }}"
+      when: hostvars[item].ansible_facts.machine_id is defined
+
+- name: Read-only host readiness checks for selected development servers
+  hosts: "{{ groups['sessions'] if (factory_selected | default('') == 'all') else (factory_selected | default('all')) }}"
   gather_facts: true
   strategy: linear
   tasks:
@@ -18,18 +31,9 @@
           - ansible_facts.machine_id | length > 0
         fail_msg: "Expected Ubuntu 22.04+, AMD64/ARM64, >=1 CPU, >=1 GiB RAM and a machine identity."
 
-    - name: Verify machine identity is unique in the selected inventory
-      ansible.builtin.assert:
-        that:
-          - hostvars[item].ansible_facts.machine_id != ansible_facts.machine_id or item == inventory_hostname
-        fail_msg: "Duplicate machine identity detected for {{ inventory_hostname }} and {{ item }}."
-      loop: "{{ ansible_play_hosts_all }}"
-      when: hostvars[item].ansible_facts.machine_id is defined
-
     - name: Report this host's preflight state
       ansible.builtin.debug:
         msg:
           host: "{{ inventory_hostname }}"
           ssh_access: passed
           host_checks: passed
-          identity_checks: passed
