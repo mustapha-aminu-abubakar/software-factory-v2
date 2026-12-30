@@ -22,12 +22,19 @@ provision:
 inventory:
     umask 077; {{tf}} output -raw inventory > inventory.generated.ini
 
-factory-inventory selection="":
-    if [ -n {{quote(selection)}} ]; then python3 scripts/factory.py --select {{quote(selection)}} --write; else python3 scripts/factory.py --write; fi
+factory-inventory:
+    python3 scripts/factory.py --write
 
-preflight selection="":
-    if [ -n {{quote(selection)}} ]; then python3 scripts/factory.py --preflight --select {{quote(selection)}} --inventory inventory.factory.yml --write; else python3 scripts/factory.py --preflight --inventory inventory.factory.yml --write; fi
-    if [ -n {{quote(selection)}} ]; then ansible-playbook -i inventory.factory.yml preflight.yml -e factory_selected={{quote(selection)}}; else ansible-playbook -i inventory.factory.yml preflight.yml; fi
+factory-inventory-target selection:
+    python3 scripts/factory.py --select {{quote(selection)}} --write
+
+preflight:
+    python3 scripts/factory.py --preflight --inventory inventory.factory.yml --write
+    python3 scripts/preflight_runner.py --inventory inventory.factory.yml
+
+preflight-target selection:
+    python3 scripts/factory.py --preflight --select {{quote(selection)}} --inventory inventory.factory.yml --write
+    python3 scripts/preflight_runner.py --inventory inventory.factory.yml --select {{quote(selection)}}
 
 configure:
     ansible-playbook -i hosts.ini site.yml

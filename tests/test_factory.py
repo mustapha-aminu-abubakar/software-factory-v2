@@ -2,6 +2,7 @@ import importlib.util
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -169,7 +170,7 @@ applications:
         self.assertNotIn("factory_environment", app)
 
     @unittest.skipUnless(shutil.which("ansible-playbook"), "ansible-playbook is not installed")
-    def test_preflight_detects_duplicate_machine_identity_across_roles_locally(self):
+    def test_preflight_runner_fails_on_duplicate_machine_identity_across_roles_locally(self):
         inventory = """all:
   children:
     sessions:
@@ -182,10 +183,35 @@ applications:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.yml"
             path.write_text(inventory, encoding="utf-8")
-            result = subprocess.run(["ansible-playbook", "-i", str(path), str(ROOT / "preflight.yml")],
+            result = subprocess.run(["python3", str(ROOT / "scripts/preflight_runner.py"), "--inventory", str(path)],
                                     capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Duplicate machine identity detected", result.stdout + result.stderr)
+        self.assertIn("Preflight failed", result.stdout + result.stderr)
+        self.assertNotIn("Duplicate machine identity detected", result.stdout + result.stderr)
+
+    def test_preflight_runner_redacts_raw_ssh_and_fact_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory) / "bin"
+            bin_dir.mkdir()
+            fake = bin_dir / "ansible-playbook"
+            fake.write_text("#!/bin/sh\nprintf '%s\\n' 'SSH failure FACT-SECRET leaked' >&2\nprintf '%s\\n' 'PLAY RECAP' 'synthetic-dev : ok=0 changed=0 unreachable=1 failed=0 skipped=0 rescued=0 ignored=0'\nexit 2\n", encoding="utf-8")
+            fake.chmod(0o755)
+            inventory = Path(directory) / "synthetic.yml"
+            inventory.write_text("all: {hosts: {synthetic-dev: {}}}\n", encoding="utf-8")
+            environment = dict(os.environ)
+            environment["PATH"] = str(bin_dir) + os.pathsep + environment["PATH"]
+            result = subprocess.run(["python3", str(ROOT / "scripts/preflight_runner.py"), "--inventory", str(inventory)],
+                                    capture_output=True, text=True, env=environment)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Preflight synthetic-dev: failed", result.stdout)
+        self.assertIn("raw SSH and fact output was suppressed", result.stderr)
+        self.assertNotIn("FACT-SECRET", result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("just"), "just is not installed")
+    def test_factory_inventory_default_does_not_pass_select(self):
+        result = subprocess.run(["just", "--dry-run", "factory-inventory"], cwd=ROOT,
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("--select", result.stdout)
 
     def test_preview_and_yaml_errors_do_not_disclose_ssh_values(self):
         secret_alias = "private-alias-do-not-print"

@@ -61,7 +61,7 @@ OpenCode         1.19.6
 
 Copy `factory.example.yml` to the ignored `factory.yml`, then set its SSH aliases and repository list. `./bootstrap.sh [SERVER[,SERVER]|all]` checks exact controller pins and SHA-256 digests, validates the file and creates `inventory.factory.yml` with mode `0600`. It forwards the optional selection and does not install packages or contact a host. Add shared, development and application defaults plus per-server overrides as needed; development defaults do not flow to application hosts.
 
-`just factory-inventory dev-b` previews and writes inventory for only `dev-b`; `just factory-inventory all` explicitly selects every development host. With more than one development server, a selection is required. `just preflight dev-b` checks identity across all configured roles, then runs read-only SSH, OS, architecture and resource checks for `dev-b`. The existing OpenTofu `just inventory` recipe and `inventory.generated.ini` remain unchanged.
+`just factory-inventory` omits a selector; `just factory-inventory-target dev-b` previews and writes only `dev-b`, and `just factory-inventory-target all` selects every development host. With more than one development server, a selection is required. `just preflight-target dev-b` checks identity across all configured roles, then verifies root or passwordless sudo plus OS, architecture and resources for `dev-b`. It prints sanitized host results and suppresses raw SSH and fact failures. The existing OpenTofu `just inventory` recipe and `inventory.generated.ini` remain unchanged.
 
 ## Operating constraints
 
