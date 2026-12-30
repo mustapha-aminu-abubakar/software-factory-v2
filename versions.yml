@@ -1,0 +1,10 @@
+# P1 controller/runtime versions are intentionally explicit and inspectable.
+# Checksums are recorded for downloaded artifacts only; current P1 bootstrap
+# installs no downloaded binaries or system packages.
+schema: 1
+tested:
+  python: "3.12.3"
+  ansible-core: "2.16.3"
+  pyyaml: "6.0.1"
+integrity:
+  method: "Prerequisites are consumed from the OS package manager's signed repository metadata. No artifacts are downloaded or installed by bootstrap.sh."

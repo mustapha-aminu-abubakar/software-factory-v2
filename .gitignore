@@ -7,6 +7,8 @@ hosts.ini
 *.tfvars
 *.tfplan
 inventory.generated.ini
+factory.yml
+inventory.*.ini
 crash.log
 __pycache__/
 /.agents/skills/

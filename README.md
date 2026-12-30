@@ -57,6 +57,12 @@ Claude Code      Not installed
 OpenCode         1.19.6
 ```
 
+## Existing development servers
+
+Copy `factory.example.yml` to the ignored `factory.yml`, then set its SSH aliases and repository list. `./bootstrap.sh` checks for Python, PyYAML and Ansible, validates the file and creates `inventory.generated.ini` with mode `0600`. It does not install packages or contact a host. Add shared defaults and per-server overrides as needed; the same schema supports several servers with shared or mixed provider preferences and an optional separate applications host.
+
+`just factory-inventory dev-b` previews and writes inventory for only `dev-b`; `just factory-inventory all` explicitly selects every configured host. With more than one development server, a selection is required. `just preflight dev-b` runs read-only SSH, OS, architecture, resource and machine-identity checks. The existing OpenTofu `just inventory` recipe remains unchanged.
+
 ## Operating constraints
 
 - Target $0 infrastructure spend. Only frontier AI tokens are exempt. Check eligibility and overage controls before enabling services. If charges cannot be prevented, leave the integration disabled. Use native warnings and manual intervention first. Defer automatic fallback.
