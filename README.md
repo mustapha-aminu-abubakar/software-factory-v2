@@ -39,6 +39,24 @@ Use T3 Code Mobile for cloud sessions, delegation and clarification. Use GitHub 
 
 Before unattended use, disconnect the laptop, confirm mobile access to a cloud thread, receive a test PR review request and trigger one synthetic alert per monitoring service. Verify delivery on the phone. Keep provider alerts independent of agent availability. Mobile access and alert destinations require setup and testing.
 
+## Tool versions
+
+Run `just version` on a laptop or development host to see the installed versions of Git, mise, Just, Docker, Docker Compose, Node.js, Codex, Claude Code and OpenCode. Missing tools are reported as `Not installed`; an installed command that cannot report a version is shown as `Unavailable`. The command is read-only and works offline.
+
+```text
+Software Factory — Tool Versions
+
+Git              2.43.0
+mise             2026.12.21
+Just             1.60.0
+Docker           29.1.3
+Docker Compose   2.40.3
+Node.js          24.12.0
+Codex            0.180.0
+Claude Code      Not installed
+OpenCode         1.19.6
+```
+
 ## Operating constraints
 
 - Target $0 infrastructure spend. Only frontier AI tokens are exempt. Check eligibility and overage controls before enabling services. If charges cannot be prevented, leave the integration disabled. Use native warnings and manual intervention first. Defer automatic fallback.
