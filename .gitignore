@@ -8,6 +8,7 @@ hosts.ini
 *.tfplan
 inventory.generated.ini
 inventory.factory.yml
+inventory.factory.preflight.yml
 factory.yml
 inventory.*.ini
 crash.log

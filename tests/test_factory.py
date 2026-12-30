@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("factory", ROOT / "scripts/factory.py")
 factory = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(factory)
+check_spec = importlib.util.spec_from_file_location("bootstrap_check", ROOT / "scripts/bootstrap_check.py")
+bootstrap_check = importlib.util.module_from_spec(check_spec)
+check_spec.loader.exec_module(bootstrap_check)
 
 
 class FactoryTests(unittest.TestCase):
@@ -211,7 +214,7 @@ applications:
     def test_factory_inventory_default_does_not_pass_select(self):
         result = subprocess.run(["just", "--dry-run", "factory-inventory"], cwd=ROOT,
                                 capture_output=True, text=True, check=True)
-        self.assertNotIn("--select", result.stdout)
+        self.assertNotIn("--select", result.stdout + result.stderr)
 
     def test_preview_and_yaml_errors_do_not_disclose_ssh_values(self):
         secret_alias = "private-alias-do-not-print"
@@ -234,6 +237,58 @@ applications:
         self.assertGreaterEqual(script.count('"${selection_args[@]}"'), 2)
         result = subprocess.run(["python3", str(ROOT / "scripts/bootstrap_check.py")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_controller_profile_match_accepts_laptop_and_azure_only_as_complete_tuples(self):
+        profiles = {
+            "azure": {"python": "3.12.3", "ansible-core": "2.16.3", "pyyaml": "6.0.1"},
+            "laptop": {"python": "3.14.4", "ansible-core": "2.20.1", "pyyaml": "6.0.3"},
+        }
+        self.assertEqual(bootstrap_check.match_profile(profiles["laptop"], profiles), "laptop")
+        self.assertEqual(bootstrap_check.match_profile(profiles["azure"], profiles), "azure")
+        unsupported = {**profiles["laptop"], "pyyaml": "6.0.2"}
+        self.assertIsNone(bootstrap_check.match_profile(unsupported, profiles))
+
+    @unittest.skipUnless(shutil.which("ansible-inventory"), "ansible-inventory is not installed")
+    def test_preflight_inventory_is_distinct_and_does_not_overwrite_selection(self):
+        content = """version: 1
+development:
+  servers:
+    - {name: dev-a, ssh: dev-a}
+    - {name: dev-b, ssh: dev-b}
+applications:
+  servers: [{name: app-a, ssh: app-a}]
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            config = self.write_config(directory, content)
+            selected_path = Path(directory) / "inventory.factory.yml"
+            preflight_path = Path(directory) / "inventory.factory.preflight.yml"
+            selected = factory.inventory(factory.select_hosts(factory.load_config(config), "dev-b"))
+            factory.write_private(selected_path, selected)
+            before = selected_path.read_bytes()
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = factory.main(["--config", str(config), "--select", "dev-b", "--preflight",
+                                       "--inventory", str(preflight_path), "--write"])
+            self.assertEqual(result, 0)
+            self.assertEqual(selected_path.read_bytes(), before)
+            round_trip = subprocess.run(["ansible-inventory", "-i", str(preflight_path), "--list"], check=True,
+                                        capture_output=True, text=True)
+            self.assertEqual(preflight_path.stat().st_mode & 0o777, 0o600)
+        hostvars = json.loads(round_trip.stdout)["_meta"]["hostvars"]
+        self.assertEqual(set(hostvars), {"dev-a", "dev-b", "app-a"})
+
+    @unittest.skipUnless(shutil.which("just"), "just is not installed")
+    def test_preflight_recipes_use_dedicated_ignored_identity_inventory(self):
+        default = subprocess.run(["just", "--dry-run", "preflight"], cwd=ROOT,
+                                 capture_output=True, text=True, check=True)
+        selected = subprocess.run(["just", "--dry-run", "preflight-target", "dev-b"], cwd=ROOT,
+                                  capture_output=True, text=True, check=True)
+        outputs = [default.stderr + default.stdout, selected.stderr + selected.stdout]
+        for output in outputs:
+            self.assertIn("--preflight", output)
+            self.assertIn("inventory.factory.preflight.yml", output)
+        ignored = subprocess.run(["git", "check-ignore", "inventory.factory.preflight.yml"], cwd=ROOT,
+                                 capture_output=True, text=True)
+        self.assertEqual(ignored.returncode, 0)
 
 
 if __name__ == "__main__":

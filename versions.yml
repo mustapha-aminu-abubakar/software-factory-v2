@@ -1,9 +1,14 @@
 # Exact controller versions tested by this repository. Bootstrap rejects drift.
 schema: 1
 tested:
-  python: "3.12.3"
-  ansible-core: "2.16.3"
-  pyyaml: "6.0.1"
+  azure:
+    python: "3.12.3"
+    ansible-core: "2.16.3"
+    pyyaml: "6.0.1"
+  laptop:
+    python: "3.14.4"
+    ansible-core: "2.20.1"
+    pyyaml: "6.0.3"
 integrity:
   sha256:
     factory.example.yml: "e2ef09b92992676d8b8ea26fd455391a2da23f1b061ca4a1c3e129bdd6184b2b"

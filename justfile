@@ -29,12 +29,12 @@ factory-inventory-target selection:
     python3 scripts/factory.py --select {{quote(selection)}} --write
 
 preflight:
-    python3 scripts/factory.py --preflight --inventory inventory.factory.yml --write
-    python3 scripts/preflight_runner.py --inventory inventory.factory.yml
+    python3 scripts/factory.py --preflight --inventory inventory.factory.preflight.yml --write
+    python3 scripts/preflight_runner.py --inventory inventory.factory.preflight.yml
 
 preflight-target selection:
-    python3 scripts/factory.py --preflight --select {{quote(selection)}} --inventory inventory.factory.yml --write
-    python3 scripts/preflight_runner.py --inventory inventory.factory.yml --select {{quote(selection)}}
+    python3 scripts/factory.py --preflight --select {{quote(selection)}} --inventory inventory.factory.preflight.yml --write
+    python3 scripts/preflight_runner.py --inventory inventory.factory.preflight.yml --select {{quote(selection)}}
 
 configure:
     ansible-playbook -i hosts.ini site.yml
