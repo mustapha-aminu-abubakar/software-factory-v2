@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -26,6 +27,19 @@ def main(argv=None):
     if args.select is not None and not SELECTION.fullmatch(args.select):
         print("Preflight failed: invalid selection.", file=sys.stderr)
         return 2
+    if args.select is not None:
+        try:
+            inventory_result = subprocess.run(["ansible-inventory", "-i", str(args.inventory), "--list"],
+                                              check=True, capture_output=True, text=True, timeout=30)
+            groups = json.loads(inventory_result.stdout)
+            development = set(groups.get("sessions", {}).get("hosts", []))
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, AttributeError, TypeError):
+            print("Preflight failed: could not validate selected development hosts.", file=sys.stderr)
+            return 1
+        requested = development if args.select == "all" else set(args.select.split(","))
+        if not requested or not requested <= development:
+            print("Preflight failed: selection is empty, unknown, or not a development host.", file=sys.stderr)
+            return 2
     command = ["ansible-playbook", "-i", str(args.inventory), str(args.playbook)]
     if args.select is not None:
         command.extend(["-e", f"factory_selected={args.select}"])

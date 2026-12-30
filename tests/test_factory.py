@@ -90,6 +90,33 @@ defaults:
         with self.assertRaisesRegex(factory.ConfigError, "found no development"):
             factory.select_hosts(hosts, "all")
 
+    def test_omitted_ssh_uses_complete_inherited_defaults(self):
+        content = """version: 1
+defaults:
+  development:
+    ssh: {host: inherited-host, user: ubuntu, port: 2200}
+development:
+  servers: [{name: dev-a}]
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            hosts = factory.load_config(self.write_config(directory, content))
+        self.assertEqual(hosts[0]["ssh"], {"host": "inherited-host", "user": "ubuntu", "port": 2200})
+
+    def test_environment_names_are_trimmed_before_uniqueness_checks(self):
+        content = """version: 1
+development:
+  servers:
+    - {name: dev-a, ssh: dev-a, environment: '  shared-env  '}
+    - {name: dev-b, ssh: dev-b, environment: shared-env}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(factory.ConfigError, "T3 environment names must be unique"):
+                factory.load_config(self.write_config(directory, content))
+        one_host = content.replace("    - {name: dev-b, ssh: dev-b, environment: shared-env}\n", "")
+        with tempfile.TemporaryDirectory() as directory:
+            hosts = factory.load_config(self.write_config(directory, one_host))
+        self.assertEqual(hosts[0]["environment"], "shared-env")
+
     def test_selection_requires_explicit_multiple_and_rejects_invalid_choices(self):
         content = """version: 1
 development:
@@ -119,6 +146,12 @@ applications:
             ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: a, secret: x}]\n", "unknown field"),
             ("version: 1\nversion: 1\ndevelopment:\n  servers: [{name: dev, ssh: a}]\n", "invalid YAML"),
             ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: '-o ProxyCommand=bad'}]\n", "SSH alias"),
+            ("version: 1\ndevelopment:\n  servers: [{name: all, ssh: host}]\n", "reserved"),
+            ("version: 1\ndevelopment:\n  servers: [{name: ungrouped, ssh: host}]\n", "reserved"),
+            ("version: 1\ndevelopment:\n  servers: [{name: sessions, ssh: host}]\n", "reserved"),
+            ("version: 1\ndevelopment:\n  servers: [{name: apps, ssh: host}]\n", "reserved"),
+            ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: {host: host, private_address: 'bad host'}}]\n", "private_address"),
+            ("version: 1\ndevelopment:\n  servers: [{name: dev, ssh: {host: host, bootstrap_address: '-o ProxyCommand=x'}}]\n", "bootstrap_address"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             for content, message in cases:
@@ -186,10 +219,13 @@ applications:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.yml"
             path.write_text(inventory, encoding="utf-8")
-            result = subprocess.run(["python3", str(ROOT / "scripts/preflight_runner.py"), "--inventory", str(path)],
-                                    capture_output=True, text=True)
+            # Selected development readiness follows identity validation. The
+            # app result therefore proves the actual hostvars machine_id check.
+            result = subprocess.run(["python3", str(ROOT / "scripts/preflight_runner.py"), "--inventory", str(path),
+                                     "--select", "synthetic-dev"], capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Preflight failed", result.stdout + result.stderr)
+        self.assertIn("Preflight synthetic-dev: failed", result.stdout)
+        self.assertIn("Preflight synthetic-app: failed", result.stdout)
         self.assertNotIn("Duplicate machine identity detected", result.stdout + result.stderr)
 
     def test_preflight_runner_redacts_raw_ssh_and_fact_errors(self):

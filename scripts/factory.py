@@ -21,6 +21,7 @@ ROLE_DEFAULT_KEYS = {"ssh", "repositories", "providers", "tools"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 SSH_HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,252}$")
 SSH_USER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,31}$")
+RESERVED_NAMES = {"all", "ungrouped", "sessions", "apps"}
 
 
 class StrictLoader(yaml.SafeLoader):
@@ -112,6 +113,8 @@ def normalize_ssh(value, defaults, where):
         inherited = {"host": inherited}
     if isinstance(value, str):
         value = {"host": value}
+    elif value is None:
+        value = {}
     current = require_map(value, f"{where}.ssh")
     unknown(current, SSH_KEYS, f"{where}.ssh")
     settings = merge_map(inherited, current, f"{where}.ssh")
@@ -129,6 +132,8 @@ def normalize_ssh(value, defaults, where):
     for key in ("private_key", "bootstrap_address", "private_address"):
         if key in settings:
             settings[key] = nonempty_string(settings[key], f"{where}.ssh.{key}")
+            if key != "private_key" and not SSH_HOST.fullmatch(settings[key]):
+                raise ConfigError(f"{where}.ssh.{key} must be an SSH alias, hostname or IP address")
     return settings
 
 
@@ -178,11 +183,14 @@ def load_config(path):
             name = nonempty_string(host.get("name"), f"{where}.name")
             if not NAME.fullmatch(name):
                 raise ConfigError(f"{where}.name must be a safe inventory alias (letters, digits, dot, underscore, hyphen)")
+            if name.casefold() in RESERVED_NAMES:
+                raise ConfigError(f"{where}.name is reserved by Ansible inventory")
+            environment = None
             if "environment" in host:
                 if role != "development":
                     raise ConfigError(f"{where}.environment is only valid for development servers")
-                env = nonempty_string(host["environment"], f"{where}.environment")
-                if not NAME.fullmatch(env):
+                environment = nonempty_string(host["environment"], f"{where}.environment")
+                if not NAME.fullmatch(environment):
                     raise ConfigError(f"{where}.environment must be a safe T3 environment name")
             merged = {key: host.get(key, inherited.get(key)) for key in ("repositories", "providers")}
             repositories = normalize_list(merged["repositories"], f"{where}.repositories")
@@ -193,7 +201,7 @@ def load_config(path):
             tools = {nonempty_string(k, f"{where}.tools key"): nonempty_string(v, f"{where}.tools.{k}") for k, v in tools.items()}
             hosts.append({"name": name, "role": role, "ssh": normalize_ssh(host.get("ssh"), inherited, where),
                           "repositories": repositories, "providers": providers, "tools": tools,
-                          "environment": host.get("environment")})
+                          "environment": environment})
     names = [h["name"] for h in hosts]
     if len(names) != len(set(names)):
         raise ConfigError("server names must be unique across development and applications")
