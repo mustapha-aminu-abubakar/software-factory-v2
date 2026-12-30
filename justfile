@@ -45,3 +45,6 @@ skills-sync target="both":
 
 doctor:
     python3 -B scripts/doctor.py
+
+version:
+    python3 -B scripts/tool_versions.py
