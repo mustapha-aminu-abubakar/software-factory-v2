@@ -215,7 +215,7 @@ class PrivateAccessTests(unittest.TestCase):
             def __exit__(self, *_args):
                 return None
 
-        with patch.object(private_access.socket, "create_connection", side_effect=[OSError("closed"), OpenSocket()]) as connect:
+        with patch.object(private_access.socket, "create_connection", side_effect=[ConnectionRefusedError(), OpenSocket()]) as connect:
             self.assertFalse(private_access.nonprivate_ssh_denied(target))
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(connect.call_args_list[1].args[0][0], "2001:4860:4860::8888")
@@ -251,7 +251,7 @@ class PrivateAccessTests(unittest.TestCase):
     def test_nonprivate_tcp_probe_uses_forwarded_bootstrap_port(self):
         target = host(bootstrap="127.0.0.1")
         target["ssh"]["bootstrap_port"] = 41234
-        with patch.object(private_access.socket, "create_connection", side_effect=OSError("closed")) as connect:
+        with patch.object(private_access.socket, "create_connection", side_effect=ConnectionRefusedError()) as connect:
             self.assertTrue(private_access.nonprivate_ssh_denied(target))
         self.assertEqual(connect.call_args.args, (("127.0.0.1", 41234),))
 
@@ -378,7 +378,7 @@ development:
                         names.index("Write dedicated additive nftables SSH restriction"))
         nft = next(task for task in play["tasks"] if task.get("name") == "Write dedicated additive nftables SSH restriction")
         self.assertIn("table inet factory_private_ssh", nft["ansible.builtin.copy"]["content"])
-        self.assertIn('iifname != "tailscale0" tcp dport 22 drop', nft["ansible.builtin.copy"]["content"])
+        self.assertIn('iifname != "tailscale0" tcp dport 22 reject with tcp reset', nft["ansible.builtin.copy"]["content"])
         timer = next(task for task in play["tasks"] if task.get("name") == "Install persistent rollback timer unit")
         self.assertIn("OnActiveSec=10m", timer["ansible.builtin.copy"]["content"])
         armed = next(task for task in play["tasks"] if task.get("name") == "Arm automatic server-side SSH rollback before access changes")
@@ -399,6 +399,10 @@ development:
         self.assertIn("existing_private_table.rc != 0", firewall_service["state"])
         replace = tasks["Replace only a drifted role-owned nftables table"]["when"]
         self.assertIn("count('tcp dport 22') != 1", replace)
+        self.assertIn("tcp dport 22 reject with tcp reset", replace)
+        self.assertIn("tcp dport 22 reject with tcp reset", firewall_service["state"])
+        verify = (ROOT / "private-access-verify.yml").read_text(encoding="utf-8")
+        self.assertIn('iifname != "tailscale0" tcp dport 22 reject with tcp reset', verify)
         self.assertIn("count('accept') != 1", replace)
 
     def test_read_only_verification_does_not_write_or_disarm(self):

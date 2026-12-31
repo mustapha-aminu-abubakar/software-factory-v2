@@ -283,7 +283,7 @@
           table inet factory_private_ssh {
             chain input {
               type filter hook input priority -10; policy accept;
-              iifname != "tailscale0" tcp dport 22 drop
+              iifname != "tailscale0" tcp dport 22 reject with tcp reset
             }
           }
         dest: "{{ private_ssh_nft }}"
@@ -306,7 +306,7 @@
       when: >-
         existing_private_table.rc == 0 and
         (private_ssh_nft_file.changed or
-         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 reject with tcp reset') != 1 or
          (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
          (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('accept') != 1)
       changed_when: true
@@ -338,7 +338,7 @@
         state: >-
           {{ 'restarted' if private_ssh_nft_file.changed or
              existing_private_table.rc != 0 or
-             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 reject with tcp reset') != 1 or
              (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
              (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('accept') != 1
              else 'started' }}

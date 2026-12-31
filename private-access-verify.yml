@@ -109,6 +109,6 @@
       changed_when: false
       failed_when: >-
         private_nft.rc != 0 or
-        (private_nft.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
+        (private_nft.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 reject with tcp reset') != 1 or
         (private_nft.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
         (private_nft.stdout | regex_replace('\\s+', ' ')).count('accept') != 1

@@ -117,7 +117,17 @@ def nonprivate_ssh_denied(host) -> bool:
         addresses.append(host["ssh"]["bootstrap_ipv6_address"])
     port = host["ssh"].get("bootstrap_port", host["ssh"].get("port", 22))
     for address in addresses:
-        if has_ssh_banner(address, port):
+        # A silent or stalled connection is not proof of a firewall rejection.
+        # Only classify refusal during connect, never a later read or close.
+        try:
+            connection = socket.create_connection((address, port), timeout=5)
+        except ConnectionRefusedError:
+            continue
+        except OSError:
+            print("Bootstrap denial inconclusive: connection probe failed.", file=sys.stderr)
+            return False
+        with connection:
+            print("Bootstrap TCP connection accepted; denial is unconfirmed.", file=sys.stderr)
             return False
     return True
 
@@ -172,7 +182,7 @@ def main(argv=None):
             if result:
                 return result
             if not nonprivate_ssh_denied(host):
-                print("A configured bootstrap route still presents an SSH banner.", file=sys.stderr)
+                print("Bootstrap SSH denial was not verified.", file=sys.stderr)
                 return 1
             print("Private SSH verified; non-Tailscale SSH denied.")
             return 0
@@ -182,7 +192,7 @@ def main(argv=None):
         already_compliant = run(["ansible-playbook", "-i", str(private), "private-access-verify.yml"]) == 0
         if already_compliant:
             if not nonprivate_ssh_denied(host):
-                print("A configured bootstrap route still presents an SSH banner; refusing to disarm rollback.", file=sys.stderr)
+                print("Bootstrap SSH denial was not verified; refusing to disarm rollback.", file=sys.stderr)
                 return 1
             result = run(["ansible-playbook", "-i", str(private), "private-access-disarm.yml"])
             if result:
@@ -204,7 +214,7 @@ def main(argv=None):
             print("Fresh private access verification failed; the server-side rollback remains armed.", file=sys.stderr)
             return result
         if not nonprivate_ssh_denied(host):
-            print("A configured bootstrap route still presents an SSH banner; the server-side rollback remains armed.", file=sys.stderr)
+            print("Bootstrap SSH denial was not verified; the server-side rollback remains armed.", file=sys.stderr)
             return 1
         result = run(["ansible-playbook", "-i", str(private), "private-access-disarm.yml"])
         if result:
