@@ -4,7 +4,9 @@
 
 The `just configure` and `just verify` commands use the P1 `factory.yml` inventory and target development servers only. With one development server, the target is inferred. With multiple development servers, pass an explicit alias list or `all`, for example `just configure dev-a` or `just verify all`. Applications hosts are not selected by these commands.
 
-Both commands first run the read-only `os-preflight.yml` guard. It requires Ubuntu 24.04, AMD64 or ARM64, at least one CPU, at least 1 GiB RAM, a machine identity, and root or non-interactive passwordless sudo. If any selected host fails, configure does not start. Configure installs the small base package set and applies security updates only through Ubuntu's `unattended-upgrade`, after checking that its configured allowed origins contain only security origins. It never runs a distribution upgrade or reboots. Verify reports missing base packages, the security update dry-run result, and `/var/run/reboot-required`.
+Both commands first run the read-only `os-preflight.yml` guard. It requires selected development-role hosts running Ubuntu 24.04, AMD64 or ARM64, at least one CPU, at least 1 GiB RAM, unique machine identities, and root or non-interactive passwordless sudo. Apps-only, wrong-role, empty and failed preflights stop before host configuration. Configure installs the P2-A base package set and applies security updates through `unattended-upgrade` with a temporary `APT_CONFIG` that isolates package policy to `Ubuntu:<codename>-security`. The temporary policy is removed afterward; persistent APT policy is untouched. Installed package versions are captured before and after the update so Ansible reports measured package changes. Configure never runs a distribution upgrade or reboots.
+
+Verify runs with administrator privileges so `unattended-upgrade --dry-run` can check pending security patches using the same temporary security-only policy. It does not call the apt install module. It fails if a required base package is missing or the security patch check fails, and reports `/var/run/reboot-required`.
 
 Example targeting and recovery:
 
@@ -15,9 +17,9 @@ just configure dev-a
 just verify dev-a
 ```
 
-If preflight fails, correct the reported OS, resource or administrator-access issue and rerun. If configure refuses package updates because origins are not security-only, review Ubuntu's `Unattended-Upgrade::Allowed-Origins` configuration on the guest and keep only security origins before rerunning. If verify reports a pending reboot, schedule and perform it separately after confirming the guest is safe to restart, then run verify again. P2-A does not reboot the guest or alter SSH, firewall rules, users, credentials, or application services intentionally.
+If preflight fails, correct the reported OS, resource or administrator-access issue and rerun. If the security update command fails, inspect guest package logs privately and rerun after resolving the package manager issue. If verify reports a pending reboot, schedule and perform it separately after confirming the guest is safe to restart, then run verify again. P2-A does not reboot the guest or alter SSH, firewall rules, users, credentials, or application services intentionally.
 
-The older two-host `site.yml` workflow remains available as `just legacy-configure`; its matching checks remain `just legacy-verify`. Those commands retain their existing T3, Tailscale and Coolify behavior and are outside P2-A.
+The older two-host `site.yml` workflow remains available as `just legacy-configure`; its matching checks remain `just legacy-verify`. Its common `os_packages` role receives the unchanged legacy package set (`curl`, `ca-certificates`, `git`, `unzip`, `acl`) and the same apt cache settings. The legacy workflow retains its existing T3, Tailscale and Coolify behavior and is outside P2-A.
 
 ## Prepare
 

@@ -1,43 +1,78 @@
 ---
 - name: Read-only verification for selected development hosts
   hosts: sessions
+  become: true
   gather_facts: true
   strategy: linear
+  any_errors_fatal: true
+  vars:
+    os_required_packages:
+      - acl
+      - ca-certificates
+      - curl
+      - git
+      - jq
+      - python3
+      - sudo
+      - unzip
+      - unattended-upgrades
   tasks:
-    - name: Check base operating system packages
+    - name: Read installed package inventory without changing packages
       ansible.builtin.package_facts:
         manager: auto
+
+    - name: Require every P2-A base package to be installed
+      ansible.builtin.assert:
+        that: item in ansible_facts.packages
+        fail_msg: "Required P2-A base package is missing: {{ item }}"
+      loop: "{{ os_required_packages }}"
 
     - name: Check reboot marker
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: os_reboot_required
 
-    - name: Read Ubuntu unattended-upgrade allowed origins
-      ansible.builtin.command:
-        argv: [apt-config, dump, Unattended-Upgrade::Allowed-Origins]
-      register: os_allowed_origins
-      changed_when: false
+    - name: Create a temporary isolated APT security policy
+      ansible.builtin.tempfile:
+        state: file
+        prefix: factory-security-apt-
+      register: os_security_apt_config
 
-    - name: Require security-only unattended-upgrade origins
-      ansible.builtin.assert:
-        that:
-          - os_allowed_origins.stdout | trim | length > 0
-          - os_allowed_origins.stdout_lines | select('search', 'security') | list | length == os_allowed_origins.stdout_lines | length
-        fail_msg: "Configured unattended-upgrade origins are not security-only."
+    - name: Check pending Ubuntu security patches without installing them
+      block:
+        - name: Write temporary security-only APT origins
+          ansible.builtin.copy:
+            dest: "{{ os_security_apt_config.path }}"
+            mode: '0600'
+            content: |
+              Dir::Etc::Parts "";
+              Dir::Etc::main "/dev/null";
+              Unattended-Upgrade::Allowed-Origins:: "Ubuntu:{{ ansible_distribution_release }}-security";
 
-    - name: Check pending Ubuntu security updates without applying them
-      ansible.builtin.command:
-        argv: [unattended-upgrade, --dry-run, --minimal-upgrade-steps]
-      register: os_security_dry_run
-      changed_when: false
-      failed_when: false
+        - name: Simulate pending Ubuntu security updates as root
+          ansible.builtin.command:
+            argv: [unattended-upgrade, --dry-run, --minimal-upgrade-steps]
+          environment:
+            APT_CONFIG: "{{ os_security_apt_config.path }}"
+          register: os_security_dry_run
+          changed_when: false
+          failed_when: false
 
-    - name: Report prerequisite and reboot status
+        - name: Require successful security update check
+          ansible.builtin.assert:
+            that: os_security_dry_run.rc == 0
+            fail_msg: "Ubuntu security patch check failed; inspect guest package logs privately."
+
+      always:
+        - name: Remove temporary APT security policy
+          ansible.builtin.file:
+            path: "{{ os_security_apt_config.path }}"
+            state: absent
+
+    - name: Report installed base packages and reboot status
       ansible.builtin.debug:
         msg:
           host: "{{ inventory_hostname }}"
-          base_packages: "{{ ['ca-certificates', 'curl', 'git', 'jq', 'python3', 'sudo', 'unattended-upgrades'] | select('in', ansible_facts.packages) | list }}"
-          missing_base_packages: "{{ ['ca-certificates', 'curl', 'git', 'jq', 'python3', 'sudo', 'unattended-upgrades'] | reject('in', ansible_facts.packages) | list }}"
-          security_update_check: "{{ 'passed' if os_security_dry_run.rc == 0 else 'failed' }}"
+          base_packages: "{{ os_required_packages }}"
+          pending_security_patch_check: passed
           reboot_required: "{{ os_reboot_required.stat.exists }}"

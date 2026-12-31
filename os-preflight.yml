@@ -5,6 +5,13 @@
   strategy: linear
   any_errors_fatal: true
   tasks:
+    - name: Require selected targets to have the development role
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length > 0
+          - factory_role == 'development'
+        fail_msg: "OS configure and verify require selected development hosts only."
+
     - name: Check current SSH account identity
       ansible.builtin.command:
         argv: [id, -u]
@@ -39,6 +46,13 @@
           - ansible_facts['memtotal_mb'] | int >= 1024
           - ansible_facts['machine_id'] | length > 0
         fail_msg: "Expected Ubuntu 24.04, AMD64/ARM64, >=1 CPU, >=1 GiB RAM and a machine identity."
+
+    - name: Verify selected development host machine identities are unique
+      ansible.builtin.assert:
+        that:
+          - hostvars[item]['ansible_facts']['machine_id'] != ansible_facts['machine_id'] or item == inventory_hostname
+        fail_msg: "Duplicate machine identity detected among selected development hosts."
+      loop: "{{ ansible_play_hosts_all }}"
 
     - name: Report readiness checks passed
       ansible.builtin.debug:
