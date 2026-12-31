@@ -99,7 +99,12 @@ class PrivateAccessTests(unittest.TestCase):
 
     def test_configure_disarms_only_after_fresh_private_and_denied_bootstrap_checks(self):
         target = host()
+        events = []
         def run_checked(command):
+            if "private-access-verify.yml" in command:
+                events.append("private-firewall-verified")
+            if "private-access-disarm.yml" in command:
+                events.append("rollback-disarm")
             if "private-access-configure.yml" in command:
                 inventory_path = Path(command[command.index("-i") + 1])
                 inventory = yaml.safe_load(inventory_path.read_text(encoding="utf-8"))
@@ -107,17 +112,22 @@ class PrivateAccessTests(unittest.TestCase):
                 self.assertEqual(selected_host["ansible_host"], target["ssh"]["private_address"])
                 self.assertEqual(selected_host["ansible_port"], 22)
             return 0
+        def denied_check(_host):
+            events.append("bootstrap-banner-absent")
+            return True
         with patch.object(private_access, "selected", return_value=target), \
              patch.object(private_access, "verify_pin", return_value=True), \
              patch.object(private_access, "nonprivate_ssh_reachable", return_value=True), \
              patch.object(private_access, "run", side_effect=run_checked) as run, \
-             patch.object(private_access, "nonprivate_ssh_denied", return_value=True):
+             patch.object(private_access, "nonprivate_ssh_denied", side_effect=denied_check):
             self.assertEqual(private_access.main(["configure", "dev-a"]), 0)
         self.assertEqual(run.call_count, 4)
         self.assertIn("preflight_runner.py", run.call_args_list[0].args[0][1])
         self.assertIn("private-access-configure.yml", run.call_args_list[1].args[0][-1])
         self.assertIn("private-access-verify.yml", run.call_args_list[2].args[0][-1])
         self.assertIn("private-access-disarm.yml", run.call_args_list[3].args[0][-1])
+        self.assertLess(events.index("private-firewall-verified"), events.index("bootstrap-banner-absent"))
+        self.assertLess(events.index("bootstrap-banner-absent"), events.index("rollback-disarm"))
 
     def test_configure_failure_keeps_rollback_armed(self):
         with patch.object(private_access, "selected", return_value=host()), \
@@ -142,6 +152,12 @@ class PrivateAccessTests(unittest.TestCase):
         target["ssh"]["bootstrap_ipv6_address"] = "2001:4860:4860::8888"
 
         class OpenSocket:
+            def settimeout(self, _timeout):
+                return None
+
+            def recv(self, _size):
+                return b"SSH-2.0-synthetic\r\n"
+
             def __enter__(self):
                 return self
 
@@ -152,6 +168,34 @@ class PrivateAccessTests(unittest.TestCase):
             self.assertFalse(private_access.nonprivate_ssh_denied(target))
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(connect.call_args_list[1].args[0][0], "2001:4860:4860::8888")
+
+    def test_bootstrap_probe_requires_an_ssh_banner(self):
+        class BannerSocket:
+            def settimeout(self, _timeout):
+                return None
+
+            def recv(self, _size):
+                return b"SSH-2.0-OpenSSH_9.6\r\n"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+        with patch.object(private_access.socket, "create_connection", return_value=BannerSocket()):
+            self.assertTrue(private_access.has_ssh_banner("127.0.0.1", 41234))
+        with patch.object(private_access.socket, "create_connection", side_effect=TimeoutError()):
+            self.assertFalse(private_access.has_ssh_banner("127.0.0.1", 41234))
+
+    def test_ansible_ssh_args_disables_controlmaster_defaults(self):
+        result = type("Result", (), {"returncode": 0})()
+        with patch.object(private_access.subprocess, "run", return_value=result) as run:
+            self.assertEqual(private_access.run(["ansible-playbook", "synthetic.yml"]), 0)
+        args = run.call_args.kwargs["env"]["ANSIBLE_SSH_ARGS"]
+        self.assertIn("ControlMaster=no", args)
+        self.assertIn("ControlPath=none", args)
+        self.assertIn("ControlPersist=no", args)
 
     def test_nonprivate_tcp_probe_uses_forwarded_bootstrap_port(self):
         target = host(bootstrap="127.0.0.1")

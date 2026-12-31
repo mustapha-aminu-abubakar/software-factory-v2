@@ -86,6 +86,7 @@ def render_inventory(host, address, port, known_hosts):
 def run(command):
     environment = dict(os.environ)
     environment["ANSIBLE_NOCOLOR"] = "1"
+    environment["ANSIBLE_SSH_ARGS"] = "-o ControlMaster=no -o ControlPath=none -o ControlPersist=no"
     return subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode
 
 
@@ -96,17 +97,23 @@ def run_preflight(inventory, alias):
     ])
 
 
+def has_ssh_banner(address: str, port: int) -> bool:
+    try:
+        with socket.create_connection((address, port), timeout=5) as connection:
+            connection.settimeout(5)
+            return connection.recv(255).startswith(b"SSH-")
+    except (OSError, TimeoutError):
+        return False
+
+
 def nonprivate_ssh_denied(host) -> bool:
     addresses = [host["ssh"]["bootstrap_address"]]
     if host["ssh"].get("bootstrap_ipv6_address"):
         addresses.append(host["ssh"]["bootstrap_ipv6_address"])
     port = host["ssh"].get("bootstrap_port", host["ssh"].get("port", 22))
     for address in addresses:
-        try:
-            with socket.create_connection((address, port), timeout=5):
-                return False
-        except (OSError, TimeoutError):
-            continue
+        if has_ssh_banner(address, port):
+            return False
     return True
 
 
@@ -116,10 +123,7 @@ def nonprivate_ssh_reachable(host) -> bool:
         addresses.append(host["ssh"]["bootstrap_ipv6_address"])
     port = host["ssh"].get("bootstrap_port", host["ssh"].get("port", 22))
     for address in addresses:
-        try:
-            with socket.create_connection((address, port), timeout=5):
-                continue
-        except (OSError, TimeoutError):
+        if not has_ssh_banner(address, port):
             return False
     return True
 
@@ -164,11 +168,11 @@ def main(argv=None):
             if nonprivate_ssh_denied(host):
                 print("Private SSH verified; non-Tailscale SSH is denied.")
                 return 0
-            print("Private SSH verified, but non-Tailscale SSH still accepts TCP connections.", file=sys.stderr)
+            print("Private SSH verified, but a configured bootstrap route still presents an SSH banner.", file=sys.stderr)
             return 1
 
         if not nonprivate_ssh_reachable(host):
-            print("Every configured bootstrap SSH route must be reachable before private access changes.", file=sys.stderr)
+            print("Every configured bootstrap route must present an SSH banner before private access changes.", file=sys.stderr)
             return 1
 
         result = run(["ansible-playbook", "-i", str(private), "private-access-configure.yml"])
@@ -180,7 +184,7 @@ def main(argv=None):
             print("Fresh private access verification failed; the server-side rollback remains armed.", file=sys.stderr)
             return result
         if not nonprivate_ssh_denied(host):
-            print("Non-Tailscale SSH is still reachable; the server-side rollback remains armed.", file=sys.stderr)
+            print("A configured bootstrap route still presents an SSH banner; the server-side rollback remains armed.", file=sys.stderr)
             return 1
         result = run(["ansible-playbook", "-i", str(private), "private-access-disarm.yml"])
         if result:
