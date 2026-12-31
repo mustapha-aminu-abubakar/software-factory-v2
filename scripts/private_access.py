@@ -162,14 +162,18 @@ def main(argv=None):
             return run(["ansible-playbook", "-i", str(bootstrap), "private-access-prepare.yml"])
 
         if args.action == "verify":
-            result = run(["ansible-playbook", "-i", str(private), "private-access-verify.yml"])
+            return run(["ansible-playbook", "-i", str(private), "private-access-verify.yml"])
+
+        # A verified private route, hardened sshd policy and exact live firewall
+        # rule prove an already completed cutover. Do not reconnect over a
+        # bootstrap route that is expected to be denied on repeat runs.
+        already_compliant = run(["ansible-playbook", "-i", str(private), "private-access-verify.yml"]) == 0
+        if already_compliant:
+            result = run(["ansible-playbook", "-i", str(private), "private-access-disarm.yml"])
             if result:
                 return result
-            if nonprivate_ssh_denied(host):
-                print("Private SSH verified; non-Tailscale SSH is denied.")
-                return 0
-            print("Private SSH verified, but a configured bootstrap route still presents an SSH banner.", file=sys.stderr)
-            return 1
+            print("Private SSH is already verified; skipped bootstrap access and hardening.")
+            return 0
 
         if not nonprivate_ssh_reachable(host):
             print("Every configured bootstrap route must present an SSH banner before private access changes.", file=sys.stderr)

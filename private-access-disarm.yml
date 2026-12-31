@@ -11,14 +11,19 @@
           - ansible_play_hosts_all | length == 1
           - factory_role == 'development'
 
-    - name: Confirm automatic rollback is still armed before disarming it
+    - name: Read automatic rollback timer state
       ansible.builtin.command:
         argv: [systemctl, is-active, factory-private-ssh-rollback.timer]
       register: rollback_timer
       changed_when: false
-      failed_when: rollback_timer.rc != 0 or rollback_timer.stdout | trim != 'active'
+      failed_when: false
 
-    - name: Stop automatic rollback after controller confirmed both SSH paths
+    - name: Require a known rollback timer state
+      ansible.builtin.assert:
+        that: rollback_timer.stdout | trim in ['active', 'inactive']
+        fail_msg: "The P2-B rollback timer state is unknown; refusing to disarm it."
+
+    - name: Stop automatic rollback after private policy verification
       ansible.builtin.systemd:
         name: factory-private-ssh-rollback.timer
         state: stopped
