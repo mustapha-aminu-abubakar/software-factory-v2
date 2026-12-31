@@ -7,6 +7,7 @@ init:
     {{tf}} init
 
 check:
+    python3 -B -m unittest discover -s tests
     ansible-playbook -i hosts.example.ini site.yml --syntax-check
     ansible-playbook -i hosts.example.ini skills.yml --syntax-check
     ansible-playbook -i hosts.example.ini os-preflight.yml --syntax-check
