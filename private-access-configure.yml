@@ -306,9 +306,9 @@
       when: >-
         existing_private_table.rc == 0 and
         (private_ssh_nft_file.changed or
-         existing_private_table.stdout.count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
-         existing_private_table.stdout.count('tcp dport 22') != 1 or
-         existing_private_table.stdout.count('accept') != 1)
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('accept') != 1)
       changed_when: true
 
     - name: Install persistent SSH restriction service
@@ -338,9 +338,9 @@
         state: >-
           {{ 'restarted' if private_ssh_nft_file.changed or
              existing_private_table.rc != 0 or
-             existing_private_table.stdout.count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
-             existing_private_table.stdout.count('tcp dport 22') != 1 or
-             existing_private_table.stdout.count('accept') != 1
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('accept') != 1
              else 'started' }}
 
     - name: Check whether the SSH service is active under systemd

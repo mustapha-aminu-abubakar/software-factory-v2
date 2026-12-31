@@ -85,6 +85,14 @@
       changed_when: false
       failed_when: private_firewall_service_enabled.rc != 0 or private_firewall_service_enabled.stdout | trim != 'enabled'
 
+    - name: Require rollback timer while configure is being verified
+      ansible.builtin.command:
+        argv: [systemctl, is-active, factory-private-ssh-rollback.timer]
+      register: private_rollback_timer
+      changed_when: false
+      failed_when: private_rollback_timer.rc != 0 or private_rollback_timer.stdout | trim != 'active'
+      when: factory_require_rollback_timer | default(false) | bool
+
     - name: Confirm additive nftables rule restricts SSH to Tailscale
       ansible.builtin.command:
         argv: [nft, list, table, inet, factory_private_ssh]
@@ -92,6 +100,6 @@
       changed_when: false
       failed_when: >-
         private_nft.rc != 0 or
-        private_nft.stdout.count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
-        private_nft.stdout.count('tcp dport 22') != 1 or
-        private_nft.stdout.count('accept') != 1
+        (private_nft.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 drop') != 1 or
+        (private_nft.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
+        (private_nft.stdout | regex_replace('\\s+', ' ')).count('accept') != 1

@@ -2,6 +2,8 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+import json
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,7 +21,7 @@ def host(bootstrap="198.51.100.20", private="100.64.0.20", role="development"):
     return {
         "name": "dev-a",
         "role": role,
-        "ssh": {"host": "bootstrap", "user": "ubuntu", "bootstrap_address": bootstrap, "private_address": private},
+        "ssh": {"host": "dev-a", "user": "ubuntu", "bootstrap_address": bootstrap, "private_address": private},
         "repositories": [], "providers": [], "tools": {}, "environment": None,
     }
 
@@ -42,13 +44,14 @@ class PrivateAccessTests(unittest.TestCase):
 
     def test_inventory_pins_same_alias_and_disables_multiplexing_for_both_routes(self):
         target = host()
+        target["ssh"]["host"] = "stable-ssh-alias"
         known_hosts = Path("/tmp/private known_hosts")
         for address in (target["ssh"]["bootstrap_address"], target["ssh"]["private_address"]):
             inventory = private_access.render_inventory(target, address, 22, known_hosts)
             variables = inventory["all"]["children"]["sessions"]["hosts"]["dev-a"]
             options = variables["ansible_ssh_common_args"]
             self.assertEqual(variables["ansible_host"], address)
-            self.assertIn("HostKeyAlias=dev-a", options)
+            self.assertIn("HostKeyAlias=stable-ssh-alias", options)
             self.assertIn("StrictHostKeyChecking=yes", options)
             self.assertIn("PreferredAuthentications=publickey", options)
             self.assertIn("BatchMode=yes", options)
@@ -136,7 +139,8 @@ class PrivateAccessTests(unittest.TestCase):
         self.assertIn("preflight_runner.py", run.call_args_list[0].args[0][1])
         self.assertIn("private-access-verify.yml", run.call_args_list[1].args[0][-1])
         self.assertIn("private-access-configure.yml", run.call_args_list[2].args[0][-1])
-        self.assertIn("private-access-verify.yml", run.call_args_list[3].args[0][-1])
+        self.assertIn("private-access-verify.yml", run.call_args_list[3].args[0])
+        self.assertIn("factory_require_rollback_timer=true", run.call_args_list[3].args[0])
         self.assertIn("private-access-disarm.yml", run.call_args_list[4].args[0][-1])
         self.assertLess(events.index("bootstrap-banner-present"), events.index("private-firewall-verified"))
         self.assertLess(events.index("private-firewall-verified"), events.index("bootstrap-banner-absent"))
@@ -281,6 +285,55 @@ development:
         self.assertIn("preflight_runner.py", run.call_args_list[0].args[0][1])
         self.assertIn("private-access-prepare.yml", run.call_args_list[1].args[0][-1])
 
+    def test_prepare_does_not_require_private_address_before_enrollment(self):
+        config = """version: 1
+development:
+  servers:
+    - name: dev-a
+      ssh:
+        host: dev-a
+        user: ubuntu
+        bootstrap_address: 127.0.0.1
+        bootstrap_port: 41234
+      repositories: []
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "factory.yml"
+            path.write_text(config, encoding="utf-8")
+            self.assertEqual(private_access.selected(path, "dev-a", require_private=False)["name"], "dev-a")
+            with self.assertRaisesRegex(private_access.factory.ConfigError, "private_address"):
+                private_access.selected(path, "dev-a")
+
+    def test_generated_private_inventory_passes_through_real_preflight_runner_selection(self):
+        target = host()
+        target["ssh"]["host"] = "stable-ssh-alias"
+        inventory = private_access.render_inventory(target, "100.64.0.20", 22, Path("/tmp/pinned_hosts"))
+        with tempfile.TemporaryDirectory() as directory:
+            inventory_path = Path(directory) / "private.json"
+            inventory_path.write_text(json.dumps(inventory), encoding="utf-8")
+            real_run = subprocess.run
+            calls = []
+
+            def capture_runner(command, **kwargs):
+                calls.append((command, kwargs))
+                if command[0] == "ansible-inventory":
+                    return real_run(command, **kwargs)
+                return type("Result", (), {"returncode": 0, "stdout": "dev-a : ok=1 changed=0 unreachable=0 failed=0\n"})()
+
+            with patch.object(private_access.subprocess, "run", side_effect=capture_runner), \
+                 patch.dict(private_access.os.environ, {"ANSIBLE_SSH_ARGS": "-o ControlMaster=no -o ControlPath=none -o ControlPersist=no"}, clear=False):
+                self.assertEqual(private_access.run_preflight(inventory_path, "dev-a"), 0)
+            runner_command, runner_kwargs = calls[-1]
+            self.assertIn("--inventory", runner_command)
+            self.assertEqual(runner_command[-2:], ["--select", "dev-a"])
+            self.assertIn("ControlMaster=no", runner_kwargs["env"]["ANSIBLE_SSH_ARGS"])
+            check = real_run(["ansible-inventory", "-i", str(inventory_path), "--host", "dev-a"],
+                             check=True, capture_output=True, text=True)
+            variables = json.loads(check.stdout)
+            self.assertEqual(variables["ansible_host"], "100.64.0.20")
+            self.assertIn("HostKeyAlias=stable-ssh-alias", variables["ansible_ssh_args"])
+            self.assertIn("ControlMaster=no", variables["ansible_ssh_args"])
+
     def test_all_ansible_command_tasks_use_argv(self):
         for filename in ("private-access-prepare.yml", "private-access-configure.yml",
                          "private-access-verify.yml", "private-access-disarm.yml"):
@@ -332,6 +385,8 @@ development:
         self.assertNotIn("ansible.builtin.systemd", modules)
         self.assertNotIn("ansible.builtin.apt", modules)
         self.assertIn("Require direct root SSH to be disabled", [task["name"] for task in play["tasks"]])
+        timer = next(task for task in play["tasks"] if task.get("name") == "Require rollback timer while configure is being verified")
+        self.assertEqual(timer["when"], "factory_require_rollback_timer | default(false) | bool")
 
     def test_disarm_requires_live_timer_after_external_access_checks(self):
         play = yaml.safe_load((ROOT / "private-access-disarm.yml").read_text(encoding="utf-8"))[0]
@@ -341,15 +396,18 @@ development:
 
     def test_rollback_restores_saved_sshd_and_separate_firewall_files(self):
         script = (ROOT / "files/factory-private-ssh-rollback").read_text(encoding="utf-8")
-        self.assertIn("sshd=", script)
-        self.assertIn("nft=", script)
-        self.assertIn("service=", script)
-        self.assertIn("service_enabled=", script)
-        self.assertIn("service_active=", script)
+        self.assertIn("saved_value sshd", script)
+        self.assertIn("saved_value nft", script)
+        self.assertIn("saved_value service", script)
+        self.assertIn("saved_value service_enabled", script)
+        self.assertIn("saved_value service_active", script)
         self.assertIn("nft delete table inet factory_private_ssh", script)
         self.assertIn("systemctl reload ssh.service", script)
         self.assertIn("systemctl enable factory-private-ssh.service", script)
         self.assertIn("systemctl start factory-private-ssh.service", script)
+        self.assertIn("set -u", script)
+        self.assertNotIn("set -eu", script)
+        self.assertIn("nft -f \"$nftfile\"", script)
 
 
 if __name__ == "__main__":

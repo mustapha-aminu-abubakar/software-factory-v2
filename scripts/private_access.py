@@ -25,25 +25,27 @@ SSH_OPTIONS = (
 )
 
 
-def selected(config: Path, name: str):
+def selected(config: Path, name: str, require_private: bool = True):
     hosts = factory.load_config(config)
     matches = [host for host in hosts if host["name"] == name and host["role"] == "development"]
     if len(matches) != 1:
         raise factory.ConfigError("private access requires exactly one selected development host")
     host = matches[0]
     ssh = host["ssh"]
-    if not ssh.get("bootstrap_address") or not ssh.get("private_address"):
-        raise factory.ConfigError("private access requires ssh.bootstrap_address and ssh.private_address")
+    if not ssh.get("bootstrap_address"):
+        raise factory.ConfigError("private access requires ssh.bootstrap_address")
+    if require_private and not ssh.get("private_address"):
+        raise factory.ConfigError("configure and verify require ssh.private_address")
     if not ssh.get("user") or ssh["user"] == "root":
         raise factory.ConfigError("private access requires an explicit non-root ssh.user")
     if ssh.get("private_port", ssh.get("port", 22)) != 22:
         raise factory.ConfigError("private access requires the Tailscale SSH port to be TCP 22")
     try:
-        private_ip = ipaddress.ip_address(ssh["private_address"])
+        private_ip = ipaddress.ip_address(ssh["private_address"]) if ssh.get("private_address") else None
         bootstrap_ip = ipaddress.ip_address(ssh["bootstrap_address"])
     except ValueError as exc:
         raise factory.ConfigError("private access addresses must be literal IP addresses") from exc
-    if private_ip not in ipaddress.ip_network("100.64.0.0/10"):
+    if private_ip is not None and private_ip not in ipaddress.ip_network("100.64.0.0/10"):
         raise factory.ConfigError("ssh.private_address must be a Tailscale IPv4 address in 100.64.0.0/10")
     if bootstrap_ip in ipaddress.ip_network("100.64.0.0/10"):
         raise factory.ConfigError("ssh.bootstrap_address must use the non-Tailscale recovery route")
@@ -72,7 +74,8 @@ def render_inventory(host, address, port, known_hosts):
     vars_ = factory.host_vars(host)
     vars_["ansible_host"] = address
     vars_["ansible_port"] = port
-    alias = host["name"]
+    inventory_name = host["name"]
+    alias = host["ssh"]["host"]
     connection_args = (
         SSH_OPTIONS.format(alias=alias)
         + " -o UserKnownHostsFile=" + shlex.quote(str(known_hosts.expanduser()))
@@ -80,7 +83,7 @@ def render_inventory(host, address, port, known_hosts):
     vars_["ansible_ssh_args"] = connection_args
     vars_["ansible_ssh_common_args"] = connection_args
     vars_["ansible_ssh_multiplexing"] = False
-    return {"all": {"children": {"sessions": {"hosts": {alias: vars_}}}}}
+    return {"all": {"children": {"sessions": {"hosts": {inventory_name: vars_}}}}}
 
 
 def run(command):
@@ -136,11 +139,11 @@ def main(argv=None):
     parser.add_argument("--known-hosts", type=Path, default=Path.home() / ".ssh/known_hosts")
     args = parser.parse_args(argv)
     try:
-        host = selected(args.config, args.host)
+        host = selected(args.config, args.host, require_private=args.action != "prepare")
     except factory.ConfigError as exc:
         print(f"private access: error: {exc}", file=sys.stderr)
         return 2
-    if not verify_pin(host["name"], args.known_hosts):
+    if not verify_pin(host["ssh"]["host"], args.known_hosts):
         print("private access: a verified SSH host key for this alias is required in known_hosts", file=sys.stderr)
         return 2
 
@@ -151,8 +154,9 @@ def main(argv=None):
         ssh = host["ssh"]
         factory.write_private(bootstrap, json.dumps(render_inventory(
             host, ssh["bootstrap_address"], ssh.get("bootstrap_port", ssh.get("port", 22)), args.known_hosts)))
-        factory.write_private(private, json.dumps(render_inventory(
-            host, ssh["private_address"], ssh.get("private_port", ssh.get("port", 22)), args.known_hosts)))
+        if args.action != "prepare":
+            factory.write_private(private, json.dumps(render_inventory(
+                host, ssh["private_address"], ssh.get("private_port", ssh.get("port", 22)), args.known_hosts)))
         selected_inventory = bootstrap if args.action == "prepare" else private
         result = run_preflight(selected_inventory, host["name"])
         if result:
@@ -183,7 +187,8 @@ def main(argv=None):
         if result:
             print("Private access configure failed; the server-side rollback remains armed.", file=sys.stderr)
             return result
-        result = run(["ansible-playbook", "-i", str(private), "private-access-verify.yml"])
+        result = run(["ansible-playbook", "-i", str(private), "private-access-verify.yml",
+                      "-e", "factory_require_rollback_timer=true"])
         if result:
             print("Fresh private access verification failed; the server-side rollback remains armed.", file=sys.stderr)
             return result

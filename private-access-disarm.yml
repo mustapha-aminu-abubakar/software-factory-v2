@@ -34,3 +34,22 @@
         argv: [systemctl, reset-failed, factory-private-ssh-rollback.service]
       changed_when: false
       failed_when: false
+
+    - name: Remove the completed rollback snapshot
+      ansible.builtin.file:
+        path: /var/lib/factory-private-ssh
+        state: absent
+
+    - name: Remove completed rollback units and action
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/factory-private-ssh-rollback.timer
+        - /etc/systemd/system/factory-private-ssh-rollback.service
+        - /usr/local/sbin/factory-private-ssh-rollback
+
+    - name: Reload systemd after removing rollback units
+      ansible.builtin.command:
+        argv: [systemctl, daemon-reload]
+      changed_when: false
