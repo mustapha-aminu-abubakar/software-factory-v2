@@ -11,6 +11,7 @@ if [ -r "$state/sshd_config.state" ]; then
         rm -f "$dropin"
     fi
 fi
+systemctl disable --now factory-private-ssh.service >/dev/null 2>&1 || true
 if nft list table inet factory_private_ssh >/dev/null 2>&1; then
     nft delete table inet factory_private_ssh
 fi
@@ -21,15 +22,23 @@ else
 fi
 if [ "$(sed -n 's/^nft=//p' "$state/sshd_config.state" 2>/dev/null || true)" = present ]; then
     install -o root -g root -m 0600 "$state/nftables.conf" "$nftfile"
-    nft -f "$nftfile"
 else
     rm -f "$nftfile"
 fi
 systemctl daemon-reload
 if [ "$(sed -n 's/^service=//p' "$state/sshd_config.state" 2>/dev/null || true)" = present ]; then
-    systemctl enable --now factory-private-ssh.service >/dev/null 2>&1 || true
+    if [ "$(sed -n 's/^service_enabled=//p' "$state/sshd_config.state" 2>/dev/null || true)" = enabled ]; then
+        systemctl enable factory-private-ssh.service >/dev/null 2>&1 || true
+    else
+        systemctl disable factory-private-ssh.service >/dev/null 2>&1 || true
+    fi
+    if [ "$(sed -n 's/^service_active=//p' "$state/sshd_config.state" 2>/dev/null || true)" = active ]; then
+        systemctl start factory-private-ssh.service >/dev/null 2>&1 || true
+    else
+        systemctl stop factory-private-ssh.service >/dev/null 2>&1 || true
+    fi
 else
-    systemctl disable --now factory-private-ssh.service >/dev/null 2>&1 || true
+    systemctl disable factory-private-ssh.service >/dev/null 2>&1 || true
 fi
 systemctl reload ssh.service >/dev/null 2>&1 || systemctl restart ssh.service
 systemctl disable --now factory-private-ssh-rollback.timer >/dev/null 2>&1 || true

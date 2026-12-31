@@ -44,7 +44,7 @@ class PrivateAccessTests(unittest.TestCase):
         target = host()
         known_hosts = Path("/tmp/private known_hosts")
         for address in (target["ssh"]["bootstrap_address"], target["ssh"]["private_address"]):
-            inventory = private_access.render_inventory(target, address, known_hosts)
+            inventory = private_access.render_inventory(target, address, 22, known_hosts)
             variables = inventory["all"]["children"]["sessions"]["hosts"]["dev-a"]
             options = variables["ansible_ssh_common_args"]
             self.assertEqual(variables["ansible_host"], address)
@@ -54,8 +54,30 @@ class PrivateAccessTests(unittest.TestCase):
             self.assertIn("BatchMode=yes", options)
             self.assertIn("ControlMaster=no", options)
             self.assertIn("ControlPath=none", options)
+            self.assertIn("ControlMaster=no", variables["ansible_ssh_args"])
+            self.assertNotIn("ControlMaster=auto", variables["ansible_ssh_args"])
             self.assertIn("UserKnownHostsFile='/tmp/private known_hosts'", options)
             self.assertFalse(variables["ansible_ssh_multiplexing"])
+
+    def test_localhost_bootstrap_forward_uses_its_own_port_and_private_ssh_stays_on_22(self):
+        target = host(bootstrap="127.0.0.1", private="100.64.0.20")
+        target["ssh"]["bootstrap_port"] = 41234
+        target["ssh"]["private_port"] = 22
+        with patch.object(private_access.factory, "load_config", return_value=[target]):
+            private_access.selected(Path("factory.yml"), "dev-a")
+        known_hosts = Path("/tmp/known_hosts")
+        bootstrap = private_access.render_inventory(target, "127.0.0.1", 41234, known_hosts)
+        private = private_access.render_inventory(target, "100.64.0.20", 22, known_hosts)
+        hosts = lambda inventory: inventory["all"]["children"]["sessions"]["hosts"]["dev-a"]
+        self.assertEqual((hosts(bootstrap)["ansible_host"], hosts(bootstrap)["ansible_port"]), ("127.0.0.1", 41234))
+        self.assertEqual((hosts(private)["ansible_host"], hosts(private)["ansible_port"]), ("100.64.0.20", 22))
+
+    def test_nonstandard_tailscale_ssh_port_is_rejected(self):
+        target = host()
+        target["ssh"]["private_port"] = 2222
+        with patch.object(private_access.factory, "load_config", return_value=[target]):
+            with self.assertRaisesRegex(private_access.factory.ConfigError, "Tailscale SSH port"):
+                private_access.selected(Path("factory.yml"), "dev-a")
 
     def test_unpinned_identity_blocks_all_ansible_invocations(self):
         with patch.object(private_access, "selected", return_value=host()), \
@@ -77,10 +99,18 @@ class PrivateAccessTests(unittest.TestCase):
 
     def test_configure_disarms_only_after_fresh_private_and_denied_bootstrap_checks(self):
         target = host()
+        def run_checked(command):
+            if "private-access-configure.yml" in command:
+                inventory_path = Path(command[command.index("-i") + 1])
+                inventory = yaml.safe_load(inventory_path.read_text(encoding="utf-8"))
+                selected_host = inventory["all"]["children"]["sessions"]["hosts"]["dev-a"]
+                self.assertEqual(selected_host["ansible_host"], target["ssh"]["private_address"])
+                self.assertEqual(selected_host["ansible_port"], 22)
+            return 0
         with patch.object(private_access, "selected", return_value=target), \
              patch.object(private_access, "verify_pin", return_value=True), \
              patch.object(private_access, "nonprivate_ssh_reachable", return_value=True), \
-             patch.object(private_access, "run", return_value=0) as run, \
+             patch.object(private_access, "run", side_effect=run_checked) as run, \
              patch.object(private_access, "nonprivate_ssh_denied", return_value=True):
             self.assertEqual(private_access.main(["configure", "dev-a"]), 0)
         self.assertEqual(run.call_count, 4)
@@ -123,6 +153,13 @@ class PrivateAccessTests(unittest.TestCase):
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(connect.call_args_list[1].args[0][0], "2001:4860:4860::8888")
 
+    def test_nonprivate_tcp_probe_uses_forwarded_bootstrap_port(self):
+        target = host(bootstrap="127.0.0.1")
+        target["ssh"]["bootstrap_port"] = 41234
+        with patch.object(private_access.socket, "create_connection", side_effect=OSError("closed")) as connect:
+            self.assertTrue(private_access.nonprivate_ssh_denied(target))
+        self.assertEqual(connect.call_args.args, (("127.0.0.1", 41234),))
+
     def test_factory_config_accepts_optional_global_bootstrap_ipv6(self):
         config = """version: 1
 development:
@@ -132,8 +169,10 @@ development:
         host: dev-a
         user: ubuntu
         bootstrap_address: 198.51.100.10
+        bootstrap_port: 41234
         bootstrap_ipv6_address: 2001:4860:4860::8888
         private_address: 100.64.0.10
+        private_port: 22
       repositories: []
 """
         with tempfile.TemporaryDirectory() as directory:
@@ -141,13 +180,48 @@ development:
             path.write_text(config, encoding="utf-8")
             target = private_access.selected(path, "dev-a")
         self.assertEqual(target["ssh"]["bootstrap_ipv6_address"], "2001:4860:4860::8888")
+        self.assertEqual(target["ssh"]["bootstrap_port"], 41234)
+        self.assertEqual(target["ssh"]["private_port"], 22)
 
     def test_configure_recipe_is_opt_in_and_p2a_commands_are_unchanged(self):
         justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+        self.assertIn("private-prepare host:", justfile)
         self.assertIn("private-configure host:", justfile)
         self.assertIn("private-verify host:", justfile)
         self.assertIn("python3 scripts/os_factory.py configure", justfile)
         self.assertIn("python3 scripts/os_factory.py verify", justfile)
+
+    def test_prepare_only_installs_packages_and_never_enrolls(self):
+        path = ROOT / "private-access-prepare.yml"
+        play = yaml.safe_load(path.read_text(encoding="utf-8"))[0]
+        modules = {key for task in play["tasks"] for key in task if key.startswith("ansible.builtin.")}
+        self.assertIn("ansible.builtin.apt", modules)
+        self.assertIn("ansible.builtin.systemd", modules)
+        content = path.read_text(encoding="utf-8")
+        self.assertNotIn("tailscale, up", content)
+        self.assertIn("nftables", content)
+
+    def test_prepare_is_separate_from_private_hardening_and_uses_bootstrap_route(self):
+        target = host()
+        with patch.object(private_access, "selected", return_value=target), \
+             patch.object(private_access, "verify_pin", return_value=True), \
+             patch.object(private_access, "run", return_value=0) as run:
+            self.assertEqual(private_access.main(["prepare", "dev-a"]), 0)
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("preflight_runner.py", run.call_args_list[0].args[0][1])
+        self.assertIn("private-access-prepare.yml", run.call_args_list[1].args[0][-1])
+
+    def test_all_ansible_command_tasks_use_argv(self):
+        for filename in ("private-access-prepare.yml", "private-access-configure.yml",
+                         "private-access-verify.yml", "private-access-disarm.yml"):
+            document = yaml.safe_load((ROOT / filename).read_text(encoding="utf-8"))
+            for play in document:
+                for task in play["tasks"]:
+                    command = task.get("ansible.builtin.command")
+                    if command is not None:
+                        with self.subTest(file=filename, task=task.get("name")):
+                            self.assertIsInstance(command, dict)
+                            self.assertIn("argv", command)
 
     def test_configure_arms_server_rollback_before_sshd_and_nft_changes(self):
         play = yaml.safe_load((ROOT / "private-access-configure.yml").read_text(encoding="utf-8"))[0]
@@ -163,15 +237,23 @@ development:
         self.assertIn("OnActiveSec=10m", timer["ansible.builtin.copy"]["content"])
         armed = next(task for task in play["tasks"] if task.get("name") == "Arm automatic server-side SSH rollback before access changes")
         self.assertTrue(armed["ansible.builtin.systemd"]["enabled"])
+        service = next(task for task in play["tasks"] if task.get("name") == "Install persistent SSH restriction service")
+        self.assertIn("Before=ssh.socket ssh.service sshd.service", service["ansible.builtin.copy"]["content"])
+        self.assertIn("WantedBy=sockets.target", service["ansible.builtin.copy"]["content"])
 
     def test_repeated_configure_only_reloads_open_ssh_when_policy_changes(self):
         play = yaml.safe_load((ROOT / "private-access-configure.yml").read_text(encoding="utf-8"))[0]
         tasks = {task.get("name"): task for task in play["tasks"]}
-        reload_task = tasks["Reload OpenSSH with validated keys-only policy"]
-        self.assertEqual(reload_task["when"], "private_ssh_policy.changed")
+        active_check = tasks["Check whether the SSH service is active under systemd"]
+        self.assertEqual(active_check["when"], "private_ssh_policy.changed")
+        reload_task = tasks["Reload OpenSSH when the service is active"]
+        self.assertIn("ssh_service_active.rc == 0", reload_task["when"])
         firewall_service = tasks["Apply SSH restriction and reload sshd"]["ansible.builtin.systemd"]
         self.assertIn("private_ssh_nft_file.changed", firewall_service["state"])
         self.assertIn("existing_private_table.rc != 0", firewall_service["state"])
+        replace = tasks["Replace only a drifted role-owned nftables table"]["when"]
+        self.assertIn("count('tcp dport 22') != 1", replace)
+        self.assertIn("count('accept') != 1", replace)
 
     def test_read_only_verification_does_not_write_or_disarm(self):
         play = yaml.safe_load((ROOT / "private-access-verify.yml").read_text(encoding="utf-8"))[0]
@@ -179,15 +261,25 @@ development:
         self.assertNotIn("ansible.builtin.copy", modules)
         self.assertNotIn("ansible.builtin.systemd", modules)
         self.assertNotIn("ansible.builtin.apt", modules)
-        self.assertIn("Confirm rollback timer is still armed until external checks complete", [task["name"] for task in play["tasks"]])
+        self.assertIn("Require direct root SSH to be disabled", [task["name"] for task in play["tasks"]])
+
+    def test_disarm_requires_live_timer_after_external_access_checks(self):
+        play = yaml.safe_load((ROOT / "private-access-disarm.yml").read_text(encoding="utf-8"))[0]
+        tasks = [task.get("name") for task in play["tasks"]]
+        self.assertLess(tasks.index("Confirm automatic rollback is still armed before disarming it"),
+                        tasks.index("Stop automatic rollback after controller confirmed both SSH paths"))
 
     def test_rollback_restores_saved_sshd_and_separate_firewall_files(self):
         script = (ROOT / "files/factory-private-ssh-rollback").read_text(encoding="utf-8")
         self.assertIn("sshd=", script)
         self.assertIn("nft=", script)
         self.assertIn("service=", script)
+        self.assertIn("service_enabled=", script)
+        self.assertIn("service_active=", script)
         self.assertIn("nft delete table inet factory_private_ssh", script)
         self.assertIn("systemctl reload ssh.service", script)
+        self.assertIn("systemctl enable factory-private-ssh.service", script)
+        self.assertIn("systemctl start factory-private-ssh.service", script)
 
 
 if __name__ == "__main__":

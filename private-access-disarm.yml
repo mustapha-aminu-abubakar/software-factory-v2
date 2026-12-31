@@ -11,6 +11,13 @@
           - ansible_play_hosts_all | length == 1
           - factory_role == 'development'
 
+    - name: Confirm automatic rollback is still armed before disarming it
+      ansible.builtin.command:
+        argv: [systemctl, is-active, factory-private-ssh-rollback.timer]
+      register: rollback_timer
+      changed_when: false
+      failed_when: rollback_timer.rc != 0 or rollback_timer.stdout | trim != 'active'
+
     - name: Stop automatic rollback after controller confirmed both SSH paths
       ansible.builtin.systemd:
         name: factory-private-ssh-rollback.timer
@@ -18,6 +25,7 @@
         enabled: false
 
     - name: Remove the expired rollback service unit
-      ansible.builtin.command: systemctl reset-failed factory-private-ssh-rollback.service
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, factory-private-ssh-rollback.service]
       changed_when: false
       failed_when: false

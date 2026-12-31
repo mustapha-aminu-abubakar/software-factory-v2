@@ -10,7 +10,7 @@ P2-A needs to remain safe for ordinary OS configuration and verification. Moving
 
 ## Decision
 
-Expose P2-B through separate single-host `private-configure` and read-only `private-verify` commands. Require a preexisting console-verified OpenSSH host key under a stable alias, and use that same strict pin for bootstrap and a fresh nonmultiplexed Tailscale connection. Require an explicit non-root key account with passwordless sudo and literal bootstrap and Tailscale addresses.
+Expose P2-B through separate single-host `private-prepare`, `private-configure`, and read-only `private-verify` commands. Preparation installs or reuses Tailscale and nftables without changing Tailscale enrollment; the owner runs interactive enrollment directly. Require a preexisting console-verified OpenSSH host key under a stable alias, and use that same strict pin for bootstrap and a fresh nonmultiplexed Tailscale connection. Require an explicit non-root key account with passwordless sudo and literal bootstrap and Tailscale addresses.
 
 Arm a server-side timed rollback before changing SSH or firewall access. Use a dedicated SSH drop-in and a separate nftables table so unrelated firewall policy is not rewritten. Disarm rollback only after fresh private SSH, effective sshd policy, and bootstrap-route denial all pass. Keep Tailscale enrollment interactive and owner approved.
 

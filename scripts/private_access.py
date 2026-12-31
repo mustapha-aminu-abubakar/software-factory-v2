@@ -36,8 +36,8 @@ def selected(config: Path, name: str):
         raise factory.ConfigError("private access requires ssh.bootstrap_address and ssh.private_address")
     if not ssh.get("user") or ssh["user"] == "root":
         raise factory.ConfigError("private access requires an explicit non-root ssh.user")
-    if ssh.get("port", 22) != 22:
-        raise factory.ConfigError("private access currently requires SSH on TCP port 22")
+    if ssh.get("private_port", ssh.get("port", 22)) != 22:
+        raise factory.ConfigError("private access requires the Tailscale SSH port to be TCP 22")
     try:
         private_ip = ipaddress.ip_address(ssh["private_address"])
         bootstrap_ip = ipaddress.ip_address(ssh["bootstrap_address"])
@@ -68,15 +68,17 @@ def verify_pin(alias: str, known_hosts: Path) -> bool:
     return result.returncode == 0 and any(line and not line.startswith("#") for line in result.stdout.splitlines())
 
 
-def render_inventory(host, address, known_hosts):
+def render_inventory(host, address, port, known_hosts):
     vars_ = factory.host_vars(host)
-    ssh = host["ssh"]
     vars_["ansible_host"] = address
+    vars_["ansible_port"] = port
     alias = host["name"]
-    vars_["ansible_ssh_common_args"] = (
+    connection_args = (
         SSH_OPTIONS.format(alias=alias)
         + " -o UserKnownHostsFile=" + shlex.quote(str(known_hosts.expanduser()))
     )
+    vars_["ansible_ssh_args"] = connection_args
+    vars_["ansible_ssh_common_args"] = connection_args
     vars_["ansible_ssh_multiplexing"] = False
     return {"all": {"children": {"sessions": {"hosts": {alias: vars_}}}}}
 
@@ -98,7 +100,7 @@ def nonprivate_ssh_denied(host) -> bool:
     addresses = [host["ssh"]["bootstrap_address"]]
     if host["ssh"].get("bootstrap_ipv6_address"):
         addresses.append(host["ssh"]["bootstrap_ipv6_address"])
-    port = host["ssh"].get("port", 22)
+    port = host["ssh"].get("bootstrap_port", host["ssh"].get("port", 22))
     for address in addresses:
         try:
             with socket.create_connection((address, port), timeout=5):
@@ -112,7 +114,7 @@ def nonprivate_ssh_reachable(host) -> bool:
     addresses = [host["ssh"]["bootstrap_address"]]
     if host["ssh"].get("bootstrap_ipv6_address"):
         addresses.append(host["ssh"]["bootstrap_ipv6_address"])
-    port = host["ssh"].get("port", 22)
+    port = host["ssh"].get("bootstrap_port", host["ssh"].get("port", 22))
     for address in addresses:
         try:
             with socket.create_connection((address, port), timeout=5):
@@ -124,7 +126,7 @@ def nonprivate_ssh_reachable(host) -> bool:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("configure", "verify"))
+    parser.add_argument("action", choices=("prepare", "configure", "verify"))
     parser.add_argument("host", help="one development host alias")
     parser.add_argument("--config", type=Path, default=ROOT / "factory.yml")
     parser.add_argument("--known-hosts", type=Path, default=Path.home() / ".ssh/known_hosts")
@@ -142,13 +144,19 @@ def main(argv=None):
         os.chmod(directory, 0o700)
         bootstrap = Path(directory) / "bootstrap.yml"
         private = Path(directory) / "private.yml"
-        factory.write_private(bootstrap, json.dumps(render_inventory(host, host["ssh"]["bootstrap_address"], args.known_hosts)))
-        factory.write_private(private, json.dumps(render_inventory(host, host["ssh"]["private_address"], args.known_hosts)))
-        selected_inventory = bootstrap if args.action == "configure" else private
+        ssh = host["ssh"]
+        factory.write_private(bootstrap, json.dumps(render_inventory(
+            host, ssh["bootstrap_address"], ssh.get("bootstrap_port", ssh.get("port", 22)), args.known_hosts)))
+        factory.write_private(private, json.dumps(render_inventory(
+            host, ssh["private_address"], ssh.get("private_port", ssh.get("port", 22)), args.known_hosts)))
+        selected_inventory = bootstrap if args.action == "prepare" else private
         result = run_preflight(selected_inventory, host["name"])
         if result:
             print("P2-A preflight failed; no private access settings were changed.", file=sys.stderr)
             return result
+        if args.action == "prepare":
+            return run(["ansible-playbook", "-i", str(bootstrap), "private-access-prepare.yml"])
+
         if args.action == "verify":
             result = run(["ansible-playbook", "-i", str(private), "private-access-verify.yml"])
             if result:
@@ -163,7 +171,7 @@ def main(argv=None):
             print("Every configured bootstrap SSH route must be reachable before private access changes.", file=sys.stderr)
             return 1
 
-        result = run(["ansible-playbook", "-i", str(bootstrap), "private-access-configure.yml"])
+        result = run(["ansible-playbook", "-i", str(private), "private-access-configure.yml"])
         if result:
             print("Private access configure failed; the server-side rollback remains armed.", file=sys.stderr)
             return result

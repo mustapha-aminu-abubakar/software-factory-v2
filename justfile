@@ -13,6 +13,7 @@ check:
     ansible-playbook -i hosts.example.ini os-preflight.yml --syntax-check
     ansible-playbook -i hosts.example.ini os-configure.yml --syntax-check
     ansible-playbook -i hosts.example.ini os-verify.yml --syntax-check
+    ansible-playbook -i hosts.example.ini private-access-prepare.yml --syntax-check
     ansible-playbook -i hosts.example.ini private-access-configure.yml --syntax-check
     ansible-playbook -i hosts.example.ini private-access-verify.yml --syntax-check
     ansible-playbook -i hosts.example.ini private-access-disarm.yml --syntax-check
@@ -48,6 +49,9 @@ configure selection="":
 
 verify selection="":
     python3 scripts/os_factory.py verify {{quote(selection)}}
+
+private-prepare host:
+    python3 scripts/private_access.py prepare {{quote(host)}}
 
 private-configure host:
     python3 scripts/private_access.py configure {{quote(host)}}
