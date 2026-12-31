@@ -12,6 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import preflight_runner
 spec = importlib.util.spec_from_file_location("private_access", ROOT / "scripts/private_access.py")
 private_access = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(private_access)
@@ -322,10 +323,12 @@ development:
 
             with patch.object(private_access.subprocess, "run", side_effect=capture_runner), \
                  patch.dict(private_access.os.environ, {"ANSIBLE_SSH_ARGS": "-o ControlMaster=no -o ControlPath=none -o ControlPersist=no"}, clear=False):
-                self.assertEqual(private_access.run_preflight(inventory_path, "dev-a"), 0)
+                self.assertEqual(preflight_runner.main([
+                    "--inventory", str(inventory_path), "--playbook", "os-preflight.yml", "--select", "dev-a"
+                ]), 0)
             runner_command, runner_kwargs = calls[-1]
-            self.assertIn("--inventory", runner_command)
-            self.assertEqual(runner_command[-2:], ["--select", "dev-a"])
+            self.assertIn("-i", runner_command)
+            self.assertEqual(runner_command[-2:], ["-e", "factory_selected=dev-a"])
             self.assertIn("ControlMaster=no", runner_kwargs["env"]["ANSIBLE_SSH_ARGS"])
             check = real_run(["ansible-inventory", "-i", str(inventory_path), "--host", "dev-a"],
                              check=True, capture_output=True, text=True)
