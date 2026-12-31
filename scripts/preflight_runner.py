@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -28,14 +29,35 @@ def main(argv=None):
         print("Preflight failed: invalid selection.", file=sys.stderr)
         return 2
     if args.select is not None:
+        # Verbose Ansible output can precede JSON on stdout. Keep inventory
+        # (including private connection details) in a controller-only directory.
         try:
-            inventory_result = subprocess.run(["ansible-inventory", "-i", str(args.inventory), "--list"],
-                                              check=True, capture_output=True, text=True, timeout=30)
-            groups = json.loads(inventory_result.stdout)
-            development = set(groups.get("sessions", {}).get("hosts", []))
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, AttributeError, TypeError):
-            print("Preflight failed: could not validate selected development hosts.", file=sys.stderr)
+            with tempfile.TemporaryDirectory(prefix="factory-selection-") as directory:
+                output = Path(directory) / "inventory.json"
+                subprocess.run(
+                    ["ansible-inventory", "-i", str(args.inventory), "--list", "--output", str(output)],
+                    check=True, capture_output=True, timeout=30,
+                    env={**os.environ, "ANSIBLE_LOCAL_TEMP": directory},
+                )
+                groups = json.loads(output.read_bytes())
+        except subprocess.TimeoutExpired:
+            print("Preflight failed: inventory resolution timed out.", file=sys.stderr)
             return 1
+        except subprocess.CalledProcessError as exc:
+            print(f"Preflight failed: ansible-inventory exited with status {exc.returncode}.", file=sys.stderr)
+            return 1
+        except OSError:
+            print("Preflight failed: cannot run ansible-inventory or access local inventory files.", file=sys.stderr)
+            return 1
+        except (ValueError, RecursionError):
+            print("Preflight failed: invalid inventory JSON.", file=sys.stderr)
+            return 1
+        sessions = groups.get("sessions", {}) if isinstance(groups, dict) else None
+        names = sessions.get("hosts", []) if isinstance(sessions, dict) else None
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            print("Preflight failed: invalid development inventory structure.", file=sys.stderr)
+            return 1
+        development = set(names)
         requested = development if args.select == "all" else set(args.select.split(","))
         if not requested or not requested <= development:
             print("Preflight failed: selection is empty, unknown, or not a development host.", file=sys.stderr)

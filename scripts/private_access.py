@@ -90,7 +90,9 @@ def run(command):
     environment = dict(os.environ)
     environment["ANSIBLE_NOCOLOR"] = "1"
     environment["ANSIBLE_SSH_ARGS"] = "-o ControlMaster=no -o ControlPath=none -o ControlPersist=no"
-    return subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode
+    with tempfile.TemporaryDirectory(prefix="factory-ansible-") as directory:
+        environment["ANSIBLE_LOCAL_TEMP"] = directory
+        return subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode
 
 
 def run_preflight(inventory, alias):
