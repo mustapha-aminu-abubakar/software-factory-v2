@@ -25,6 +25,61 @@ class FactoryTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
+    def make_prerequisite_fixture(self, directory, python_present=True, yaml_ready=True, ansible_present=True,
+                                  uid="0", sudo_status="1"):
+        root = Path(directory)
+        bin_dir = root / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        marker = root / "yaml-ready"
+        if yaml_ready:
+            marker.touch()
+        if python_present:
+            python = bin_dir / "python3"
+            python.write_text("#!/bin/sh\n[ \"$1\" = -c ] || exit 0\ntest -f \"$FAKE_YAML_READY\"\n", encoding="utf-8")
+            python.chmod(0o755)
+        if ansible_present:
+            ansible = bin_dir / "ansible-playbook"
+            ansible.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            ansible.chmod(0o755)
+        id_command = bin_dir / "id"
+        id_command.write_text("#!/bin/sh\nprintf '%s\\n' \"$FAKE_UID\"\n", encoding="utf-8")
+        id_command.chmod(0o755)
+        sudo = bin_dir / "sudo"
+        sudo.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_SUDO_LOG\"\nif [ \"$1\" = -n ] && [ \"$2\" = true ]; then exit \"$FAKE_SUDO_STATUS\"; fi\nif [ \"$1\" = -n ]; then shift; fi\nexec \"$@\"\n", encoding="utf-8")
+        sudo.chmod(0o755)
+        apt_log = root / "apt.log"
+        sudo_log = root / "sudo.log"
+        apt = bin_dir / "apt-get"
+        apt.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_APT_LOG\"\n"
+            "if [ \"$1\" = install ]; then\n"
+            "  /usr/bin/touch \"$FAKE_YAML_READY\"\n"
+            "  if [ ! -x \"$FAKE_BIN/ansible-playbook\" ]; then printf '#!/bin/sh\\nexit 0\\n' > \"$FAKE_BIN/ansible-playbook\"; /bin/chmod +x \"$FAKE_BIN/ansible-playbook\"; fi\n"
+            "  if [ ! -x \"$FAKE_BIN/python3\" ]; then printf '#!/bin/sh\\n[ \\\"$1\\\" = -c ] || exit 0\\ntest -f \\\"$FAKE_YAML_READY\\\"\\n' > \"$FAKE_BIN/python3\"; /bin/chmod +x \"$FAKE_BIN/python3\"; fi\n"
+            "fi\n",
+            encoding="utf-8",
+        )
+        apt.chmod(0o755)
+        os_release = root / "os-release"
+        os_release.write_text("ID=ubuntu\nVERSION_ID=24.04\n", encoding="utf-8")
+        environment = dict(os.environ)
+        environment.update({
+            "PATH": str(bin_dir),
+            "FAKE_BIN": str(bin_dir),
+            "FAKE_YAML_READY": str(marker),
+            "FAKE_APT_LOG": str(apt_log),
+            "FAKE_SUDO_LOG": str(sudo_log),
+            "FAKE_UID": uid,
+            "FAKE_SUDO_STATUS": sudo_status,
+        })
+        return bin_dir, os_release, apt, apt_log, environment
+
+    def run_prerequisite_helper(self, os_release, apt, environment):
+        return subprocess.run([
+            "/bin/bash", "-c", 'source "$1"; ensure_controller_prerequisites "$2" "$3"',
+            "test", str(ROOT / "scripts/bootstrap_prereqs.sh"), str(os_release), str(apt),
+        ], capture_output=True, text=True, env=environment)
+
     def test_minimal_example_resolves_and_renders_deterministically(self):
         hosts = factory.load_config(ROOT / "factory.example.yml")
         self.assertEqual([host["name"] for host in hosts], ["dev-a"])
@@ -273,6 +328,78 @@ applications:
         self.assertGreaterEqual(script.count('"${selection_args[@]}"'), 2)
         result = subprocess.run(["python3", str(ROOT / "scripts/bootstrap_check.py")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_prerequisites_skip_apt_when_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, os_release, apt, apt_log, environment = self.make_prerequisite_fixture(directory)
+            result = self.run_prerequisite_helper(os_release, apt, environment)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(apt_log.exists())
+
+    def test_prerequisites_install_only_missing_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, os_release, apt, apt_log, environment = self.make_prerequisite_fixture(
+                directory, python_present=False, yaml_ready=False, ansible_present=False)
+            result = self.run_prerequisite_helper(os_release, apt, environment)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(apt_log.read_text(encoding="utf-8").splitlines(), [
+                "update", "install -y --no-install-recommends python3 python3-yaml ansible-core",
+            ])
+
+    def test_prerequisites_install_only_missing_ansible_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, os_release, apt, apt_log, environment = self.make_prerequisite_fixture(directory, ansible_present=False)
+            result = self.run_prerequisite_helper(os_release, apt, environment)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(apt_log.read_text(encoding="utf-8").splitlines(), [
+                "update", "install -y --no-install-recommends ansible-core",
+            ])
+
+    def test_prerequisites_use_noninteractive_sudo_for_package_steps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, os_release, apt, apt_log, environment = self.make_prerequisite_fixture(
+                directory, ansible_present=False, uid="1000", sudo_status="0")
+            result = self.run_prerequisite_helper(os_release, apt, environment)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(apt_log.read_text(encoding="utf-8").splitlines(), [
+                "update", "install -y --no-install-recommends ansible-core",
+            ])
+            sudo_log = Path(directory) / "sudo.log"
+            self.assertEqual(sudo_log.read_text(encoding="utf-8").splitlines(), [
+                "-n true", f"-n {apt} update", f"-n {apt} install -y --no-install-recommends ansible-core",
+            ])
+
+    def test_prerequisites_fail_without_install_on_unsupported_os_or_privileges(self):
+        for kind in ("unsupported", "privileges"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                _, os_release, apt, apt_log, environment = self.make_prerequisite_fixture(
+                    directory, python_present=False, yaml_ready=False, ansible_present=False,
+                    uid="1000" if kind == "privileges" else "0", sudo_status="1")
+                if kind == "unsupported":
+                    os_release.write_text("ID=debian\nVERSION_ID=12\n", encoding="utf-8")
+                result = self.run_prerequisite_helper(os_release, apt, environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(apt_log.exists())
+                self.assertIn("Ubuntu 24.04" if kind == "unsupported" else "root or configure noninteractive sudo",
+                              result.stderr)
+
+    def test_bootstrap_checks_config_before_any_install_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "scripts").mkdir()
+            shutil.copy(ROOT / "bootstrap.sh", project / "bootstrap.sh")
+            shutil.copy(ROOT / "scripts/bootstrap_prereqs.sh", project / "scripts/bootstrap_prereqs.sh")
+            (project / "factory.example.yml").write_text("version: 1\n", encoding="utf-8")
+            _, _, _, apt_log, environment = self.make_prerequisite_fixture(project, python_present=False,
+                                                                           yaml_ready=False, ansible_present=False)
+            dirname = project / "bin/dirname"
+            dirname.write_text("#!/bin/sh\nprintf '%s\\n' \"${1%/*}\"\n", encoding="utf-8")
+            dirname.chmod(0o755)
+            result = subprocess.run(["/bin/bash", str(project / "bootstrap.sh")], capture_output=True,
+                                    text=True, env=environment)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Missing factory.yml", result.stderr)
+            self.assertFalse(apt_log.exists())
 
     def test_controller_profile_match_accepts_laptop_and_azure_only_as_complete_tuples(self):
         profiles = {
