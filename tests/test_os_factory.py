@@ -90,7 +90,7 @@ class OSFactoryTests(unittest.TestCase):
 
     def test_verify_is_read_only_and_fails_when_packages_or_patch_check_fail(self):
         play = yaml.safe_load((ROOT / "os-verify.yml").read_text(encoding="utf-8"))[0]
-        self.assertTrue(play["become"])
+        self.assertFalse(play.get("become", False))
         tasks = play["tasks"]
         def flatten(task_list):
             for task in task_list:
@@ -104,9 +104,11 @@ class OSFactoryTests(unittest.TestCase):
         self.assertNotIn("ansible.builtin.apt", module_names)
         package_assert = next(task for task in all_tasks if task.get("name") == "Require every P2-A base package to be installed")
         self.assertIn("ansible.builtin.assert", package_assert)
-        patch_assert = next(task for task in all_tasks if task.get("name") == "Require successful security update check")
+        patch_assert = next(task for task in all_tasks if task.get("name") == "Require no pending Ubuntu security package updates")
         self.assertIn("ansible.builtin.assert", patch_assert)
-        self.assertIn("--dry-run", str(tasks))
+        command_task = next(task for task in all_tasks if task.get("name") == "Count pending security updates with a memory-only APT cache")
+        self.assertEqual(command_task["ansible.builtin.command"]["argv"][0:3], ["/usr/bin/python3", "-B", "-c"])
+        self.assertNotIn("unattended-upgrade", str(tasks))
 
     def test_configure_gathers_its_own_release_facts_after_separate_preflight(self):
         configure = yaml.safe_load((ROOT / "os-configure.yml").read_text(encoding="utf-8"))[0]
@@ -114,29 +116,28 @@ class OSFactoryTests(unittest.TestCase):
         role = (ROOT / "roles/os_prerequisites/tasks/main.yml").read_text(encoding="utf-8")
         self.assertIn("ansible_facts['distribution_release']", role)
         self.assertNotIn("ansible_distribution_release", role)
+        self.assertIn("python3-apt", role)
 
     def test_temporary_policy_checks_exact_effective_origin_and_never_counts_as_changed(self):
-        for relpath in ("roles/os_prerequisites/tasks/main.yml", "os-verify.yml"):
-            with self.subTest(relpath=relpath):
-                content = (ROOT / relpath).read_text(encoding="utf-8")
-                self.assertIn("apt-config, dump, Unattended-Upgrade::Allowed-Origins, Unattended-Upgrade::Automatic-Reboot", content)
-                self.assertIn('Unattended-Upgrade::Automatic-Reboot "false";', content)
-                self.assertIn("stdout_lines == [", content)
-                document = yaml.safe_load(content)
-                def flatten(task_list):
-                    for task in task_list:
-                        yield task
-                        yield from flatten(task.get("block", []))
-                        yield from flatten(task.get("always", []))
+        content = (ROOT / "roles/os_prerequisites/tasks/main.yml").read_text(encoding="utf-8")
+        self.assertIn("apt-config, dump, Unattended-Upgrade::Allowed-Origins, Unattended-Upgrade::Automatic-Reboot", content)
+        self.assertIn('Unattended-Upgrade::Automatic-Reboot "false";', content)
+        self.assertIn("stdout_lines == [", content)
+        document = yaml.safe_load(content)
 
-                task_list = document if relpath.startswith("roles/") else document[0]["tasks"]
-                tasks = list(flatten(task_list))
-                by_name = {task.get("name"): task for task in tasks}
-                for task_name in ("Create a temporary isolated APT security policy", "Write temporary security-only APT origins", "Remove temporary APT security policy"):
-                    self.assertFalse(by_name[task_name].get("changed_when", True))
-                if relpath.startswith("roles/"):
-                    self.assertFalse(by_name["Apply Ubuntu security updates only"].get("changed_when", True))
-                    self.assertIn("os_packages_after.stdout != os_packages_before.stdout", by_name["Capture installed package versions after security updates"]["changed_when"])
+        def flatten(task_list):
+            for task in task_list:
+                yield task
+                yield from flatten(task.get("block", []))
+                yield from flatten(task.get("always", []))
+
+        tasks = list(flatten(document))
+        by_name = {task.get("name"): task for task in tasks}
+        for task_name in ("Create a temporary isolated APT security policy", "Write temporary security-only APT origins", "Remove temporary APT security policy"):
+            self.assertFalse(by_name[task_name].get("changed_when", True))
+        self.assertFalse(by_name["Apply Ubuntu security updates only"].get("changed_when", True))
+        self.assertIn("os_packages_after.stdout != os_packages_before.stdout", by_name["Capture installed package versions after security updates"]["changed_when"])
+        self.assertIn("os_pending_security_packages.stdout | trim | int > 0", content)
 
     @unittest.skipUnless(shutil.which("apt-config"), "apt-config is not installed")
     def test_isolated_policy_effective_origin_is_exact_and_auto_reboot_is_off(self):
@@ -166,7 +167,13 @@ Unattended-Upgrade::Automatic-Reboot \"false\";
         self.assertIn("Ubuntu:{{ ansible_facts['distribution_release'] }}-security", role)
         self.assertIn('Unattended-Upgrade::Automatic-Reboot "false";', role)
         self.assertIn("dpkg-query", role)
-        self.assertNotIn("apt-config dump", role)
+        self.assertIn("apt-config, dump", role)
+        self.assertIn("ansible_facts['distribution_release']", role)
+
+    def test_check_recipe_syntax_checks_all_p2a_playbooks(self):
+        justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+        for playbook in ("os-preflight.yml", "os-configure.yml", "os-verify.yml"):
+            self.assertIn(f"ansible-playbook -i hosts.example.ini {playbook} --syntax-check", justfile)
 
 
 if __name__ == "__main__":
