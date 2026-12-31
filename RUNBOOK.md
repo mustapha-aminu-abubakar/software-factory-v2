@@ -1,5 +1,24 @@
 # Setup and recovery
 
+## P2-A operating system configuration
+
+The `just configure` and `just verify` commands use the P1 `factory.yml` inventory and target development servers only. With one development server, the target is inferred. With multiple development servers, pass an explicit alias list or `all`, for example `just configure dev-a` or `just verify all`. Applications hosts are not selected by these commands.
+
+Both commands first run the read-only `os-preflight.yml` guard. It requires Ubuntu 24.04, AMD64 or ARM64, at least one CPU, at least 1 GiB RAM, a machine identity, and root or non-interactive passwordless sudo. If any selected host fails, configure does not start. Configure installs the small base package set and applies security updates only through Ubuntu's `unattended-upgrade`, after checking that its configured allowed origins contain only security origins. It never runs a distribution upgrade or reboots. Verify reports missing base packages, the security update dry-run result, and `/var/run/reboot-required`.
+
+Example targeting and recovery:
+
+```sh
+cp factory.example.yml factory.yml
+# Set a development server SSH alias; keep this file private.
+just configure dev-a
+just verify dev-a
+```
+
+If preflight fails, correct the reported OS, resource or administrator-access issue and rerun. If configure refuses package updates because origins are not security-only, review Ubuntu's `Unattended-Upgrade::Allowed-Origins` configuration on the guest and keep only security origins before rerunning. If verify reports a pending reboot, schedule and perform it separately after confirming the guest is safe to restart, then run verify again. P2-A does not reboot the guest or alter SSH, firewall rules, users, credentials, or application services intentionally.
+
+The older two-host `site.yml` workflow remains available as `just legacy-configure`; its matching checks remain `just legacy-verify`. Those commands retain their existing T3, Tailscale and Coolify behavior and are outside P2-A.
+
 ## Prepare
 
 Use two distinct fresh Ubuntu 24.04 LTS machines with systemd, Python 3, SSH keys and passwordless sudo. Snapshot any reused host first. Avoid installing over an active legacy worker or existing Docker workloads. Verify SSH fingerprints through the cloud console.

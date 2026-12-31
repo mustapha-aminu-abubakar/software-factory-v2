@@ -36,10 +36,16 @@ preflight-target selection:
     python3 scripts/factory.py --preflight --select {{quote(selection)}} --inventory inventory.factory.preflight.yml --write
     python3 scripts/preflight_runner.py --inventory inventory.factory.preflight.yml --select {{quote(selection)}}
 
-configure:
+configure selection="":
+    python3 scripts/os_factory.py configure {{quote(selection)}}
+
+verify selection="":
+    python3 scripts/os_factory.py verify {{quote(selection)}}
+
+legacy-configure:
     ansible-playbook -i hosts.ini site.yml
 
-verify:
+legacy-verify:
     ansible -i hosts.ini all -m setup -a 'filter=ansible_architecture'
     ansible -i hosts.ini all -m command -a 'tailscale status'
     ansible -i hosts.ini sessions -m wait_for -a 'host=127.0.0.1 port=3773 timeout=10'

@@ -1,0 +1,43 @@
+---
+- name: Read-only verification for selected development hosts
+  hosts: sessions
+  gather_facts: true
+  strategy: linear
+  tasks:
+    - name: Check base operating system packages
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Check reboot marker
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: os_reboot_required
+
+    - name: Read Ubuntu unattended-upgrade allowed origins
+      ansible.builtin.command:
+        argv: [apt-config, dump, Unattended-Upgrade::Allowed-Origins]
+      register: os_allowed_origins
+      changed_when: false
+
+    - name: Require security-only unattended-upgrade origins
+      ansible.builtin.assert:
+        that:
+          - os_allowed_origins.stdout | trim | length > 0
+          - os_allowed_origins.stdout_lines | select('search', 'security') | list | length == os_allowed_origins.stdout_lines | length
+        fail_msg: "Configured unattended-upgrade origins are not security-only."
+
+    - name: Check pending Ubuntu security updates without applying them
+      ansible.builtin.command:
+        argv: [unattended-upgrade, --dry-run, --minimal-upgrade-steps]
+      register: os_security_dry_run
+      changed_when: false
+      failed_when: false
+
+    - name: Report prerequisite and reboot status
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }}"
+          base_packages: "{{ ['ca-certificates', 'curl', 'git', 'jq', 'python3', 'sudo', 'unattended-upgrades'] | select('in', ansible_facts.packages) | list }}"
+          missing_base_packages: "{{ ['ca-certificates', 'curl', 'git', 'jq', 'python3', 'sudo', 'unattended-upgrades'] | reject('in', ansible_facts.packages) | list }}"
+          security_update_check: "{{ 'passed' if os_security_dry_run.rc == 0 else 'failed' }}"
+          reboot_required: "{{ os_reboot_required.stat.exists }}"
