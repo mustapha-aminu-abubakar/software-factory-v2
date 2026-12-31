@@ -12,6 +12,7 @@
           - factory_role == 'development'
           - ansible_user is defined
           - ansible_user != 'root'
+          - ansible_host is defined
         fail_msg: "Private SSH verification requires one non-root development host."
 
     - name: Check current administrator identity
@@ -30,6 +31,14 @@
       changed_when: false
       failed_when: private_sudo.rc != 0 or private_sudo.stdout | trim != '0'
       become: false
+      no_log: true
+
+    - name: Confirm private target matches the enrolled Tailscale IPv4 address
+      ansible.builtin.command:
+        argv: [tailscale, ip, -4]
+      register: private_tailscale_ip
+      changed_when: false
+      failed_when: private_tailscale_ip.rc != 0 or private_tailscale_ip.stdout | trim != ansible_host
       no_log: true
 
     - name: Validate sshd syntax

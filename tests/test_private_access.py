@@ -96,13 +96,23 @@ class PrivateAccessTests(unittest.TestCase):
              patch.object(private_access, "verify_pin", return_value=True), \
              patch.object(private_access, "run", return_value=0) as run, \
              patch.object(private_access, "nonprivate_ssh_reachable") as reachable, \
-             patch.object(private_access, "nonprivate_ssh_denied") as denied:
+             patch.object(private_access, "nonprivate_ssh_denied", return_value=True) as denied:
             self.assertEqual(private_access.main(["verify", "dev-a"]), 0)
         self.assertEqual(run.call_count, 2)
         self.assertIn("preflight_runner.py", run.call_args_list[0].args[0][1])
         self.assertIn("private-access-verify.yml", run.call_args_list[1].args[0][-1])
         reachable.assert_not_called()
-        denied.assert_not_called()
+        denied.assert_called_once_with(target)
+
+    def test_read_only_verify_fails_if_bootstrap_route_still_has_an_ssh_banner(self):
+        target = host()
+        with patch.object(private_access, "selected", return_value=target), \
+             patch.object(private_access, "verify_pin", return_value=True), \
+             patch.object(private_access, "run", return_value=0) as run, \
+             patch.object(private_access, "nonprivate_ssh_denied", return_value=False) as denied:
+            self.assertEqual(private_access.main(["verify", "dev-a"]), 1)
+        self.assertEqual(run.call_count, 2)
+        denied.assert_called_once_with(target)
 
     def test_configure_disarms_only_after_fresh_private_and_denied_bootstrap_checks(self):
         target = host()
@@ -152,13 +162,23 @@ class PrivateAccessTests(unittest.TestCase):
              patch.object(private_access, "verify_pin", return_value=True), \
              patch.object(private_access, "run", return_value=0) as run, \
              patch.object(private_access, "nonprivate_ssh_reachable") as reachable, \
-             patch.object(private_access, "nonprivate_ssh_denied") as denied:
+             patch.object(private_access, "nonprivate_ssh_denied", return_value=True) as denied:
             self.assertEqual(private_access.main(["configure", "dev-a"]), 0)
         self.assertEqual(run.call_count, 3)
         self.assertIn("private-access-verify.yml", run.call_args_list[1].args[0][-1])
         self.assertIn("private-access-disarm.yml", run.call_args_list[2].args[0][-1])
         reachable.assert_not_called()
-        denied.assert_not_called()
+        denied.assert_called_once()
+
+    def test_repeated_configure_never_disarms_when_bootstrap_denial_fails(self):
+        with patch.object(private_access, "selected", return_value=host()), \
+             patch.object(private_access, "verify_pin", return_value=True), \
+             patch.object(private_access, "run", return_value=0) as run, \
+             patch.object(private_access, "nonprivate_ssh_denied", return_value=False) as denied:
+            self.assertEqual(private_access.main(["configure", "dev-a"]), 1)
+        self.assertEqual(run.call_count, 2)
+        self.assertNotIn("private-access-disarm.yml", run.call_args_list[-1].args[0])
+        denied.assert_called_once()
 
     def test_configure_failure_keeps_rollback_armed(self):
         with patch.object(private_access, "selected", return_value=host()), \
@@ -388,6 +408,7 @@ development:
         self.assertNotIn("ansible.builtin.systemd", modules)
         self.assertNotIn("ansible.builtin.apt", modules)
         self.assertIn("Require direct root SSH to be disabled", [task["name"] for task in play["tasks"]])
+        self.assertIn("Confirm private target matches the enrolled Tailscale IPv4 address", [task["name"] for task in play["tasks"]])
         timer = next(task for task in play["tasks"] if task.get("name") == "Require rollback timer while configure is being verified")
         self.assertEqual(timer["when"], "factory_require_rollback_timer | default(false) | bool")
 
