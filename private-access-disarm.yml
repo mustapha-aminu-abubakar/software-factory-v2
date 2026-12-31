@@ -1,0 +1,23 @@
+---
+- name: Disarm verified P2-B automatic rollback
+  hosts: sessions
+  gather_facts: false
+  become: true
+  serial: 1
+  tasks:
+    - name: Require one selected development host
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - factory_role == 'development'
+
+    - name: Stop automatic rollback after controller confirmed both SSH paths
+      ansible.builtin.systemd:
+        name: factory-private-ssh-rollback.timer
+        state: stopped
+        enabled: false
+
+    - name: Remove the expired rollback service unit
+      ansible.builtin.command: systemctl reset-failed factory-private-ssh-rollback.service
+      changed_when: false
+      failed_when: false

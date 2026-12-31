@@ -1,0 +1,84 @@
+---
+- name: Read-only verification of private SSH access
+  hosts: sessions
+  gather_facts: false
+  become: true
+  serial: 1
+  tasks:
+    - name: Require a single development target and non-root SSH account
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - factory_role == 'development'
+          - ansible_user is defined
+          - ansible_user != 'root'
+        fail_msg: "Private SSH verification requires one non-root development host."
+
+    - name: Check current administrator identity
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: private_uid
+      changed_when: false
+      failed_when: private_uid.rc != 0 or private_uid.stdout | trim == '0'
+      become: false
+      no_log: true
+
+    - name: Check non-interactive sudo remains available
+      ansible.builtin.command:
+        argv: [sudo, -n, id, -u]
+      register: private_sudo
+      changed_when: false
+      failed_when: private_sudo.rc != 0 or private_sudo.stdout | trim != '0'
+      become: false
+      no_log: true
+
+    - name: Validate sshd syntax
+      ansible.builtin.command:
+        argv: [sshd, -t]
+      changed_when: false
+
+    - name: Read the source address of this authenticated SSH connection
+      ansible.builtin.command:
+        argv: [printenv, SSH_CONNECTION]
+      register: private_connection
+      become: false
+      changed_when: false
+      failed_when: private_connection.rc != 0 or private_connection.stdout.split() | length != 4
+      no_log: true
+
+    - name: Read effective SSH authentication policy for the current source address
+      ansible.builtin.command:
+        argv: [sshd, -T, -C, "user={{ ansible_user }},host=localhost,addr={{ private_connection.stdout.split()[0] }}"]
+      register: effective_sshd
+      changed_when: false
+
+    - name: Require keys-only non-root SSH
+      ansible.builtin.assert:
+        that:
+          - "'pubkeyauthentication yes' in effective_sshd.stdout_lines"
+          - "'authenticationmethods publickey' in effective_sshd.stdout_lines"
+          - "'passwordauthentication no' in effective_sshd.stdout_lines"
+          - "'kbdinteractiveauthentication no' in effective_sshd.stdout_lines"
+          - "'permitrootlogin no' in effective_sshd.stdout_lines"
+
+    - name: Read effective root SSH policy for this source address
+      ansible.builtin.command:
+        argv: [sshd, -T, -C, "user=root,host=localhost,addr={{ private_connection.stdout.split()[0] }}"]
+      register: effective_root_sshd
+      changed_when: false
+
+    - name: Require direct root SSH to be disabled
+      ansible.builtin.assert:
+        that: "'permitrootlogin no' in effective_root_sshd.stdout_lines"
+
+    - name: Confirm additive nftables rule restricts SSH to Tailscale
+      ansible.builtin.command: nft list table inet factory_private_ssh
+      register: private_nft
+      changed_when: false
+      failed_when: >-
+        private_nft.rc != 0 or
+        'iifname != "tailscale0" tcp dport 22 drop' not in private_nft.stdout
+
+    - name: Confirm rollback timer is still armed until external checks complete
+      ansible.builtin.command: systemctl is-active factory-private-ssh-rollback.timer
+      changed_when: false

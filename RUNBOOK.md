@@ -19,6 +19,29 @@ just verify dev-a
 
 If preflight fails, correct the reported OS, resource or administrator-access issue and rerun. If the security update command fails, inspect guest package logs privately and rerun after resolving the package manager issue. If verify reports a pending reboot, schedule and perform it separately after confirming the guest is safe to restart, then run verify again. P2-A does not reboot the guest or alter SSH, firewall rules, users, credentials, or application services intentionally.
 
+## P2-B private SSH access (explicit opt-in)
+
+P2-A remains the default. `just private-configure HOST` is a separate, single-development-host operation. Before using it, confirm console recovery access and set that host's `ssh.user` to a non-root account with key login and non-interactive sudo. Set literal `ssh.bootstrap_address` to the current non-Tailscale address and `ssh.private_address` to the expected Tailscale IPv4 address in `100.64.0.0/10`. Keep the existing `ssh.host` as the stable SSH alias. The default `~/.ssh/known_hosts` must already contain the host key under that exact alias, verified against the host fingerprint through the console. The runner rejects a missing pin and forces strict host-key checking against the same alias on both routes; it never scans or accepts a new key.
+
+```yaml
+development:
+  servers:
+    - name: dev-a
+      ssh:
+        host: dev-a
+        user: ubuntu
+        private_key: ~/.ssh/factory
+        bootstrap_address: 203.0.113.10
+        private_address: 100.64.0.10
+      repositories: [example/my-project]
+```
+
+Run `just private-configure dev-a` from the owner laptop. The runner first executes the existing read-only P2-A host preflight and confirms every configured bootstrap address accepts TCP 22 from this controller before changing the host. The playbook then installs or reuses Tailscale, displays its interactive enrollment prompt when needed, and waits for the owner to approve the device and the configured address to appear. It does not use an auth key or auto-approve enrollment. Before SSH or firewall changes, the host arms a ten-minute systemd rollback that restores its original dedicated files and reloads SSH. The change enforces public-key-only SSH, disables direct root SSH, and adds a separate nftables table that drops TCP 22 unless it enters on `tailscale0`; existing unrelated firewall tables and rules are not rewritten. Keep the provider console available during the operation.
+
+The runner then makes fresh, nonmultiplexed Ansible connections over the Tailscale address using the same pinned host identity and non-root sudo account. It checks `sshd -t`, effective keys-only/no-root settings, the dedicated firewall rule, and that each configured bootstrap address no longer accepts TCP 22. Add `bootstrap_ipv6_address` when the host has a public IPv6 SSH route. Only after every check passes does it disarm the timer. If a step fails, leave the timer armed and wait for automatic rollback; use the provider console if SSH is unavailable. The persistent ten-minute systemd timer runs on the host after controller disconnects and re-arms after a host reboot. For a later read-only check, use `just private-verify dev-a`; it repeats the fresh private SSH and bootstrap TCP denial checks and does not change configuration or disarm a timer. To restore the pre-P2-B SSH and firewall files after a successful run, use the provider console to run `sudo /usr/local/sbin/factory-private-ssh-rollback`.
+
+P2-B's controller checks and YAML tests are synthetic. They do not emulate enrollment, SSH, nftables, systemd rollback, or host recovery. Exercise the complete sequence only on the owner's disposable test guest before a live host.
+
 The older two-host `site.yml` workflow remains available as `just legacy-configure`; its matching checks remain `just legacy-verify`. Its common `os_packages` role receives the unchanged legacy package set (`curl`, `ca-certificates`, `git`, `unzip`, `acl`) and the same apt cache settings. The legacy workflow retains its existing T3, Tailscale and Coolify behavior and is outside P2-A.
 
 ## Prepare
@@ -39,7 +62,7 @@ ansible-playbook -i hosts.ini site.yml
 
 Run against both hosts together. The playbook checks distinct machine IDs, installs missing tools and waits for local ports. If installation fails, inspect the service and installer logs privately before rerunning. Existing install files suppress reinstallation. This is a bootstrap, not an upgrade or repair tool.
 
-## Enroll and connect
+## Legacy enroll and connect
 
 On each host run `sudo tailscale up`, follow the login link privately and check `tailscale status`. Install Tailscale on the laptop too. Create SSH aliases `factory-cloud` and `factory-apps` using their tailnet addresses and the same SSH accounts. Test new sessions before removing public SSH ingress. Update hosts.ini to use the private addresses. Retain cloud console recovery access.
 
