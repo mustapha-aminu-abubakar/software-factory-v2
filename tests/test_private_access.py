@@ -414,9 +414,37 @@ development:
 
     def test_disarm_requires_live_timer_after_external_access_checks(self):
         play = yaml.safe_load((ROOT / "private-access-disarm.yml").read_text(encoding="utf-8"))[0]
-        tasks = [task.get("name") for task in play["tasks"]]
-        self.assertLess(tasks.index("Require a known rollback timer state"),
-                        tasks.index("Stop automatic rollback after private policy verification"))
+        tasks = {task.get("name"): task for task in play["tasks"]}
+        existence = tasks["Check whether the rollback timer unit still exists"]
+        self.assertEqual(existence["ansible.builtin.stat"]["path"],
+                         "/etc/systemd/system/factory-private-ssh-rollback.timer")
+        self.assertEqual(tasks["Stop automatic rollback after private policy verification"]["when"],
+                         "rollback_timer_unit.stat.exists")
+        ordered_names = [task.get("name") for task in play["tasks"]]
+        self.assertLess(ordered_names.index("Require a known rollback timer state"),
+                        ordered_names.index("Stop automatic rollback after private policy verification"))
+        for name in (
+            "Read automatic rollback timer state",
+            "Require a known rollback timer state",
+            "Remove the expired rollback service unit",
+            "Remove the completed rollback snapshot",
+            "Remove completed rollback units and action",
+            "Reload systemd after removing rollback units",
+        ):
+            with self.subTest(task=name):
+                self.assertEqual(tasks[name]["when"], "rollback_timer_unit.stat.exists")
+
+    def test_firewall_service_ordering_has_no_reverse_ssh_or_tailscale_edge(self):
+        play = yaml.safe_load((ROOT / "private-access-configure.yml").read_text(encoding="utf-8"))[0]
+        service = next(task for task in play["tasks"]
+                       if task.get("name") == "Install persistent SSH restriction service")
+        content = service["ansible.builtin.copy"]["content"]
+        self.assertIn("After=network-pre.target tailscaled.service", content)
+        self.assertIn("Before=ssh.socket ssh.service sshd.service", content)
+        after = content.split("After=", 1)[1].splitlines()[0].split()
+        before = content.split("Before=", 1)[1].splitlines()[0].split()
+        self.assertNotIn("ssh.socket", after)
+        self.assertNotIn("tailscaled.service", before)
 
     def test_rollback_restores_saved_sshd_and_separate_firewall_files(self):
         script = (ROOT / "files/factory-private-ssh-rollback").read_text(encoding="utf-8")
