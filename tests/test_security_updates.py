@@ -6,8 +6,19 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import apt
-import apt_pkg
+try:
+    import apt
+except ModuleNotFoundError as exc:
+    if exc.name != "apt":
+        raise
+    raise unittest.SkipTest("python-apt module is not installed") from exc
+
+try:
+    import apt_pkg
+except ModuleNotFoundError as exc:
+    if exc.name != "apt_pkg":
+        raise
+    raise unittest.SkipTest("apt_pkg module is not installed") from exc
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -7,14 +7,14 @@ init:
     {{tf}} init
 
 check:
-    {{tf}} fmt -check
-    {{tf}} validate
-    {{tf}} test
     ansible-playbook -i hosts.example.ini site.yml --syntax-check
     ansible-playbook -i hosts.example.ini skills.yml --syntax-check
     ansible-playbook -i hosts.example.ini os-preflight.yml --syntax-check
     ansible-playbook -i hosts.example.ini os-configure.yml --syntax-check
     ansible-playbook -i hosts.example.ini os-verify.yml --syntax-check
+    {{tf}} fmt -check
+    {{tf}} validate
+    {{tf}} test
 
 plan:
     {{tf}} plan
