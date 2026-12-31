@@ -1,0 +1,39 @@
+version: 1
+development:
+  servers:
+    - name: dev-a
+      ssh: dev-a
+      repositories:
+        - example/my-project
+
+# For multiple hosts, use the same shape. These can share one provider or mix
+# providers; provider preferences never require cloud credentials.
+# defaults:
+#   shared:
+#     ssh: {user: ubuntu, port: 22}
+#   development:
+#     repositories: [example/shared]
+#     providers: [codex, opencode]
+#     tools: {node: "22"}
+#   applications:
+#     ssh: {user: deploy}
+# development:
+#   servers:
+#     - name: dev-a
+#       ssh: dev-a
+#       environment: dev-a
+#       repositories: [example/one]
+#     - name: dev-b
+#       ssh:
+#         host: dev-b
+#         user: ubuntu
+#         port: 2222
+#         private_key: ~/.ssh/factory
+#         bootstrap_address: 192.0.2.10
+#         private_address: 100.64.0.12
+#       providers: [claude]
+#       repositories: [example/two]
+# applications:
+#   servers:
+#     - name: app-a
+#       ssh: app-a

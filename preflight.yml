@@ -1,0 +1,60 @@
+---
+- name: Read-only identity validation across every configured role
+  hosts: all
+  gather_facts: true
+  strategy: linear
+  tasks:
+    - name: Verify machine identity is unique across development and application hosts
+      ansible.builtin.assert:
+        that:
+          - hostvars[item]['ansible_facts']['machine_id'] != ansible_facts['machine_id'] or item == inventory_hostname
+        fail_msg: "Duplicate machine identity detected among configured hosts."
+      loop: "{{ ansible_play_hosts_all }}"
+      when: hostvars[item].get('ansible_facts', {}).get('machine_id', '') | length > 0
+
+- name: Read-only host readiness checks for selected development servers
+  hosts: "{{ groups['sessions'] if (factory_selected | default('') == 'all') else (factory_selected | default('all')) }}"
+  gather_facts: true
+  strategy: linear
+  tasks:
+    - name: Check current SSH account UID
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: factory_current_uid
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Check non-interactive sudo UID when the SSH account is not root
+      ansible.builtin.command:
+        argv: [sudo, -n, id, -u]
+      register: factory_sudo_uid
+      when: factory_current_uid.rc != 0 or factory_current_uid.stdout | trim != '0'
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Require root or passwordless sudo access
+      ansible.builtin.assert:
+        that:
+          - factory_current_uid.rc == 0
+          - factory_current_uid.stdout | trim == '0' or ((factory_sudo_uid.rc | default(1)) == 0 and (factory_sudo_uid.stdout | default('') | trim) == '0')
+        fail_msg: "SSH account must be root or able to run sudo -n id -u as root."
+
+    - name: Check supported Ubuntu release, architecture and minimum resources
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] is version('22.04', '>=')
+          - ansible_facts['architecture'] in ['aarch64', 'x86_64']
+          - ansible_facts['processor_vcpus'] | int >= 1
+          - ansible_facts['memtotal_mb'] | int >= 1024
+          - ansible_facts['machine_id'] | length > 0
+        fail_msg: "Expected Ubuntu 22.04+, AMD64/ARM64, >=1 CPU, >=1 GiB RAM and a machine identity."
+
+    - name: Report this host's preflight state
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }}"
+          administrator_access: passed
+          host_checks: passed
