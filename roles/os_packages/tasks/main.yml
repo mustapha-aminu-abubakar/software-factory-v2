@@ -1,0 +1,7 @@
+---
+- name: Install requested operating system packages
+  ansible.builtin.apt:
+    name: "{{ os_package_names }}"
+    update_cache: true
+    cache_valid_time: 3600
+    policy_rc_d: "{{ os_package_policy_rc_d | default(omit) }}"

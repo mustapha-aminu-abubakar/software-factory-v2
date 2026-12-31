@@ -1,0 +1,65 @@
+---
+- name: Read-only guard for selected development hosts
+  hosts: sessions
+  gather_facts: true
+  strategy: linear
+  any_errors_fatal: true
+  tasks:
+    - name: Require selected targets to have the development role
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length > 0
+          - factory_role == 'development'
+        fail_msg: "OS configure and verify require selected development hosts only."
+
+    - name: Check current SSH account identity
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: os_current_uid
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Check non-interactive administrator access when needed
+      ansible.builtin.command:
+        argv: [sudo, -n, id, -u]
+      register: os_sudo_uid
+      when: os_current_uid.rc != 0 or os_current_uid.stdout | trim != '0'
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Require root or passwordless sudo
+      ansible.builtin.assert:
+        that:
+          - os_current_uid.rc == 0
+          - os_current_uid.stdout | trim == '0' or ((os_sudo_uid.rc | default(1)) == 0 and (os_sudo_uid.stdout | default('') | trim) == '0')
+        fail_msg: "SSH account must be root or able to run sudo -n id -u as root."
+
+    - name: Validate Ubuntu release, architecture and minimum resources
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] == '24.04'
+          - ansible_facts['architecture'] in ['aarch64', 'x86_64']
+          - ansible_facts['processor_vcpus'] | int >= 1
+          - ansible_facts['memtotal_mb'] | int >= 1024
+          - ansible_facts['machine_id'] | length > 0
+        fail_msg: "Expected Ubuntu 24.04, AMD64/ARM64, >=1 CPU, >=1 GiB RAM and a machine identity."
+
+    - name: Verify selected development host machine identities are unique
+      ansible.builtin.assert:
+        that:
+          - hostvars[item]['ansible_facts']['machine_id'] != ansible_facts['machine_id'] or item == inventory_hostname
+        fail_msg: "Duplicate machine identity detected among selected development hosts."
+      loop: "{{ ansible_play_hosts_all }}"
+
+    - name: Report readiness checks passed
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }}"
+          administrator_access: passed
+          ubuntu: "{{ ansible_facts['distribution_version'] }}"
+          architecture: "{{ ansible_facts['architecture'] }}"
+          resources: passed
+          machine_identity: present

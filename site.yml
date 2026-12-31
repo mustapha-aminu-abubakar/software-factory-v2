@@ -15,10 +15,10 @@
           - ansible_facts.architecture in ['aarch64', 'x86_64']
           - expected_arch is not defined or expected_arch == ({'aarch64':'arm64', 'x86_64':'amd64'}[ansible_facts.architecture])
     - name: Install prerequisites
-      ansible.builtin.apt:
-        name: [curl, ca-certificates, git, unzip, acl]
-        update_cache: true
-        cache_valid_time: 3600
+      ansible.builtin.include_role:
+        name: os_packages
+      vars:
+        os_package_names: [curl, ca-certificates, git, unzip, acl]
     - name: Check installed software
       ansible.builtin.stat:
         path: "{{ item }}"

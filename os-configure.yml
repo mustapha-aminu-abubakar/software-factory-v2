@@ -1,0 +1,9 @@
+---
+- name: Configure selected development hosts with Ubuntu prerequisites
+  hosts: sessions
+  become: true
+  gather_facts: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - os_prerequisites

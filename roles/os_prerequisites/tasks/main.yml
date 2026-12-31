@@ -1,0 +1,107 @@
+---
+- name: Install P2-A operating system packages
+  ansible.builtin.include_role:
+    name: os_packages
+  vars:
+    os_package_names:
+      - acl
+      - ca-certificates
+      - curl
+      - git
+      - jq
+      - python3
+      - sudo
+      - unzip
+      - unattended-upgrades
+    os_package_policy_rc_d: 101
+
+- name: Capture installed package versions before security updates
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - "--showformat=${binary:Package}=${Version}\n"
+  register: os_packages_before
+  changed_when: false
+
+- name: Create a temporary isolated APT security policy
+  ansible.builtin.tempfile:
+    state: file
+    prefix: factory-security-apt-
+  register: os_security_apt_config
+  changed_when: false
+
+- name: Apply security updates with an isolated policy
+  block:
+    - name: Write temporary security-only APT origins
+      ansible.builtin.copy:
+        dest: "{{ os_security_apt_config.path }}"
+        mode: '0600'
+        content: |
+          Dir::Etc::Parts "";
+          Dir::Etc::main "/dev/null";
+          Unattended-Upgrade::Allowed-Origins:: "Ubuntu:{{ ansible_facts['distribution_release'] }}-security";
+          Unattended-Upgrade::Automatic-Reboot "false";
+      changed_when: false
+
+    - name: Check effective temporary APT security policy
+      ansible.builtin.command:
+        argv: [apt-config, dump, Unattended-Upgrade::Allowed-Origins, Unattended-Upgrade::Automatic-Reboot]
+      environment:
+        APT_CONFIG: "{{ os_security_apt_config.path }}"
+      register: os_effective_security_policy
+      changed_when: false
+
+    - name: Require exact security-only origin and disabled automatic reboot
+      ansible.builtin.assert:
+        that:
+          - >-
+            os_effective_security_policy.stdout_lines == [
+            'Unattended-Upgrade::Allowed-Origins "";',
+            'Unattended-Upgrade::Allowed-Origins:: "Ubuntu:{}-security";'.format(ansible_facts['distribution_release']),
+            'Unattended-Upgrade::Automatic-Reboot "false";'
+            ]
+        fail_msg: "Temporary APT policy is not the expected security-only origin with automatic reboot disabled."
+
+    - name: Apply Ubuntu security updates only
+      ansible.builtin.command:
+        argv: [unattended-upgrade, --minimal-upgrade-steps]
+      environment:
+        APT_CONFIG: "{{ os_security_apt_config.path }}"
+      register: os_security_update_command
+      changed_when: false
+      failed_when: false
+
+    - name: Capture installed package versions after security updates
+      ansible.builtin.command:
+        argv:
+          - dpkg-query
+          - --show
+          - "--showformat=${binary:Package}=${Version}\n"
+      register: os_packages_after
+      changed_when: os_packages_after.stdout != os_packages_before.stdout
+
+    - name: Check whether Ubuntu requires a reboot
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: os_reboot_required
+
+    - name: Report measured package changes and reboot state
+      ansible.builtin.debug:
+        msg:
+          base_packages: installed
+          security_update_command: "{{ 'passed' if os_security_update_command.rc == 0 else 'failed' }}"
+          installed_package_versions_changed: "{{ os_packages_after.stdout != os_packages_before.stdout }}"
+          reboot_required: "{{ os_reboot_required.stat.exists }}"
+
+    - name: Require successful security update command
+      ansible.builtin.assert:
+        that: os_security_update_command.rc == 0
+        fail_msg: "Ubuntu security updates failed; inspect guest package logs privately before retrying."
+
+  always:
+    - name: Remove temporary APT security policy
+      ansible.builtin.file:
+        path: "{{ os_security_apt_config.path }}"
+        state: absent
+      changed_when: false
