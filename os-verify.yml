@@ -1,7 +1,6 @@
 ---
 - name: Read-only verification for selected development hosts
   hosts: sessions
-  become: true
   gather_facts: true
   strategy: linear
   any_errors_fatal: true
@@ -13,6 +12,7 @@
       - git
       - jq
       - python3
+      - python3-apt
       - sudo
       - unzip
       - unattended-upgrades
@@ -27,75 +27,37 @@
         fail_msg: "Required P2-A base package is missing: {{ item }}"
       loop: "{{ os_required_packages }}"
 
+    - name: Count pending security updates with a memory-only APT cache
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -B
+          - -c
+          - "{{ lookup('ansible.builtin.file', playbook_dir ~ '/scripts/security_updates.py') }}"
+          - --codename
+          - "{{ ansible_facts['distribution_release'] }}"
+      register: os_pending_security_packages
+      changed_when: false
+
+    - name: Require a numeric pending security package count
+      ansible.builtin.assert:
+        that: os_pending_security_packages.stdout | trim is match('^[0-9]+$')
+        fail_msg: "Read-only Ubuntu security update query failed."
+
+    - name: Require no pending Ubuntu security package updates
+      ansible.builtin.assert:
+        that: os_pending_security_packages.stdout | trim | int == 0
+        fail_msg: "Ubuntu security package updates are pending (count={{ os_pending_security_packages.stdout | trim }})."
+
     - name: Check reboot marker
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: os_reboot_required
-
-    - name: Create a temporary isolated APT security policy
-      ansible.builtin.tempfile:
-        state: file
-        prefix: factory-security-apt-
-      register: os_security_apt_config
-      changed_when: false
-
-    - name: Check pending Ubuntu security patches without installing them
-      block:
-        - name: Write temporary security-only APT origins
-          ansible.builtin.copy:
-            dest: "{{ os_security_apt_config.path }}"
-            mode: '0600'
-            content: |
-              Dir::Etc::Parts "";
-              Dir::Etc::main "/dev/null";
-              Unattended-Upgrade::Allowed-Origins:: "Ubuntu:{{ ansible_facts['distribution_release'] }}-security";
-              Unattended-Upgrade::Automatic-Reboot "false";
-          changed_when: false
-
-        - name: Check effective temporary APT security policy
-          ansible.builtin.command:
-            argv: [apt-config, dump, Unattended-Upgrade::Allowed-Origins, Unattended-Upgrade::Automatic-Reboot]
-          environment:
-            APT_CONFIG: "{{ os_security_apt_config.path }}"
-          register: os_effective_security_policy
-          changed_when: false
-
-        - name: Require exact security-only origin and disabled automatic reboot
-          ansible.builtin.assert:
-            that:
-              - >-
-                os_effective_security_policy.stdout_lines == [
-                'Unattended-Upgrade::Allowed-Origins "";',
-                'Unattended-Upgrade::Allowed-Origins:: "Ubuntu:{}-security";'.format(ansible_facts['distribution_release']),
-                'Unattended-Upgrade::Automatic-Reboot "false";'
-                ]
-            fail_msg: "Temporary APT policy is not the expected security-only origin with automatic reboot disabled."
-
-        - name: Simulate pending Ubuntu security updates as root
-          ansible.builtin.command:
-            argv: [unattended-upgrade, --dry-run, --minimal-upgrade-steps]
-          environment:
-            APT_CONFIG: "{{ os_security_apt_config.path }}"
-          register: os_security_dry_run
-          changed_when: false
-          failed_when: false
-
-        - name: Require successful security update check
-          ansible.builtin.assert:
-            that: os_security_dry_run.rc == 0
-            fail_msg: "Ubuntu security patch check failed; inspect guest package logs privately."
-
-      always:
-        - name: Remove temporary APT security policy
-          ansible.builtin.file:
-            path: "{{ os_security_apt_config.path }}"
-            state: absent
-          changed_when: false
 
     - name: Report installed base packages and reboot status
       ansible.builtin.debug:
         msg:
           host: "{{ inventory_hostname }}"
           base_packages: "{{ os_required_packages }}"
-          pending_security_patch_check: passed
+          pending_security_packages: 0
           reboot_required: "{{ os_reboot_required.stat.exists }}"
