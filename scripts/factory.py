@@ -15,7 +15,7 @@ import yaml
 
 TOP_KEYS = {"version", "defaults", "development", "applications"}
 HOST_KEYS = {"name", "ssh", "repositories", "providers", "tools", "environment"}
-SSH_KEYS = {"host", "user", "port", "private_key", "bootstrap_address", "private_address"}
+SSH_KEYS = {"host", "user", "port", "private_key", "bootstrap_address", "bootstrap_port", "bootstrap_ipv6_address", "private_address", "private_port"}
 DEFAULT_KEYS = {"shared", "development", "applications"}
 ROLE_DEFAULT_KEYS = {"ssh", "repositories", "providers", "tools"}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
@@ -129,7 +129,10 @@ def normalize_ssh(value, defaults, where):
             raise ConfigError(f"{where}.ssh.user must be a simple SSH account name")
     if "port" in settings and (type(settings["port"]) is not int or not 1 <= settings["port"] <= 65535):
         raise ConfigError(f"{where}.ssh.port must be an integer from 1 to 65535")
-    for key in ("private_key", "bootstrap_address", "private_address"):
+    for key in ("bootstrap_port", "private_port"):
+        if key in settings and (type(settings[key]) is not int or not 1 <= settings[key] <= 65535):
+            raise ConfigError(f"{where}.ssh.{key} must be an integer from 1 to 65535")
+    for key in ("private_key", "bootstrap_address", "bootstrap_ipv6_address", "private_address"):
         if key in settings:
             settings[key] = nonempty_string(settings[key], f"{where}.ssh.{key}")
             if key != "private_key" and not SSH_HOST.fullmatch(settings[key]):

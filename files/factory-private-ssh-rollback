@@ -1,0 +1,64 @@
+#!/bin/sh
+# Roll back every component independently so one failed restore does not skip
+# later console-recovery steps.
+set -u
+state=/var/lib/factory-private-ssh
+dropin=/etc/ssh/sshd_config.d/00-factory-private.conf
+nftfile=/etc/factory-private-ssh.nft
+state_file=$state/sshd_config.state
+
+attempt() {
+    "$@" >/dev/null 2>&1 || echo "factory-private-ssh rollback: command failed: $1" >&2
+}
+
+saved_value() {
+    [ -r "$state_file" ] || return 0
+    sed -n "s/^$1=//p" "$state_file" 2>/dev/null | head -n 1
+}
+
+if [ "$(saved_value sshd)" = present ] && [ -r "$state/sshd_config" ]; then
+    attempt install -o root -g root -m 0644 "$state/sshd_config" "$dropin"
+elif [ "$(saved_value sshd)" = absent ]; then
+    attempt rm -f "$dropin"
+fi
+
+attempt systemctl disable --now factory-private-ssh.service
+if nft list table inet factory_private_ssh >/dev/null 2>&1; then
+    attempt nft delete table inet factory_private_ssh
+fi
+
+if [ "$(saved_value service)" = present ] && [ -r "$state/service" ]; then
+    attempt install -o root -g root -m 0644 "$state/service" /etc/systemd/system/factory-private-ssh.service
+elif [ "$(saved_value service)" = absent ]; then
+    attempt rm -f /etc/systemd/system/factory-private-ssh.service
+fi
+if [ "$(saved_value nft)" = present ] && [ -r "$state/nftables.conf" ]; then
+    attempt install -o root -g root -m 0600 "$state/nftables.conf" "$nftfile"
+elif [ "$(saved_value nft)" = absent ]; then
+    attempt rm -f "$nftfile"
+fi
+
+attempt systemctl daemon-reload
+if [ "$(saved_value service)" = present ]; then
+    if [ "$(saved_value service_enabled)" = enabled ]; then
+        attempt systemctl enable factory-private-ssh.service
+    else
+        attempt systemctl disable factory-private-ssh.service
+    fi
+    if [ "$(saved_value service_active)" = active ]; then
+        attempt systemctl start factory-private-ssh.service
+    else
+        attempt systemctl stop factory-private-ssh.service
+    fi
+else
+    attempt systemctl disable factory-private-ssh.service
+fi
+if [ "$(saved_value service)" != present ] && [ "$(saved_value nft)" = present ] && [ -r "$nftfile" ]; then
+    attempt nft -f "$nftfile"
+fi
+
+systemctl reload ssh.service >/dev/null 2>&1 || attempt systemctl restart ssh.service
+attempt systemctl disable --now factory-private-ssh-rollback.timer
+attempt rm -f /etc/systemd/system/factory-private-ssh-rollback.timer
+attempt rm -f /etc/systemd/system/factory-private-ssh-rollback.service
+attempt systemctl daemon-reload

@@ -1,0 +1,67 @@
+---
+- name: Disarm verified P2-B automatic rollback
+  hosts: sessions
+  gather_facts: false
+  become: true
+  serial: 1
+  tasks:
+    - name: Require one selected development host
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - factory_role == 'development'
+
+    - name: Check whether the rollback timer unit still exists
+      ansible.builtin.stat:
+        path: /etc/systemd/system/factory-private-ssh-rollback.timer
+      register: rollback_timer_unit
+
+    - name: Read automatic rollback timer state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, factory-private-ssh-rollback.timer]
+      register: rollback_timer
+      changed_when: false
+      failed_when: false
+      when: rollback_timer_unit.stat.exists
+
+    - name: Require a known rollback timer state
+      ansible.builtin.assert:
+        that: rollback_timer.stdout | trim in ['active', 'inactive']
+        fail_msg: "The P2-B rollback timer state is unknown; refusing to disarm it."
+      when: rollback_timer_unit.stat.exists
+
+    - name: Stop automatic rollback after private policy verification
+      ansible.builtin.systemd:
+        name: factory-private-ssh-rollback.timer
+        state: stopped
+        enabled: false
+      when: rollback_timer_unit.stat.exists
+
+    - name: Remove the expired rollback service unit
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, factory-private-ssh-rollback.service]
+      changed_when: false
+      failed_when: false
+      when: rollback_timer_unit.stat.exists
+
+    - name: Remove the completed rollback snapshot
+      ansible.builtin.file:
+        path: /var/lib/factory-private-ssh
+        state: absent
+      when: rollback_timer_unit.stat.exists
+
+    - name: Remove completed rollback units and action
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/factory-private-ssh-rollback.timer
+        - /etc/systemd/system/factory-private-ssh-rollback.service
+        - /usr/local/sbin/factory-private-ssh-rollback
+      when: rollback_timer_unit.stat.exists
+
+    - name: Reload systemd after removing rollback units
+      ansible.builtin.command:
+        argv: [systemctl, daemon-reload]
+      changed_when: false
+      when: rollback_timer_unit.stat.exists

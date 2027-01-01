@@ -1,0 +1,358 @@
+---
+- name: Configure private Tailscale SSH access on one opted-in development host
+  hosts: sessions
+  gather_facts: true
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    private_ssh_state: /var/lib/factory-private-ssh
+    private_ssh_dropin: /etc/ssh/sshd_config.d/00-factory-private.conf
+    private_ssh_nft: /etc/factory-private-ssh.nft
+    private_ssh_rollback: /usr/local/sbin/factory-private-ssh-rollback
+  tasks:
+    - name: Require a single development target and non-root SSH account
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - factory_role == 'development'
+          - ansible_user is defined
+          - ansible_user != 'root'
+        fail_msg: "P2-B requires one development host and a non-root SSH user with passwordless sudo."
+
+    - name: Require Ubuntu 24.04 and tailscale address selection
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] == '24.04'
+          - ansible_host is defined
+        fail_msg: "P2-B supports selected Ubuntu 24.04 development hosts only."
+
+    - name: Check non-interactive administrator access
+      ansible.builtin.command:
+        argv: [sudo, -n, id, -u]
+      register: private_sudo
+      changed_when: false
+      failed_when: private_sudo.rc != 0 or private_sudo.stdout | trim != '0'
+      no_log: true
+
+    - name: Confirm owner-enrolled Tailscale address matches the private target
+      ansible.builtin.command:
+        argv: [tailscale, ip, -4]
+      register: tailscale_ip
+      changed_when: false
+      failed_when: tailscale_ip.rc != 0 or tailscale_ip.stdout | trim != ansible_host
+      no_log: true
+
+    - name: Gather the current sshd drop-in state
+      ansible.builtin.stat:
+        path: "{{ private_ssh_dropin }}"
+      register: existing_dropin
+
+    - name: Gather the current dedicated nftables state
+      ansible.builtin.stat:
+        path: "{{ private_ssh_nft }}"
+      register: existing_nft_file
+
+    - name: Gather the current dedicated systemd service state
+      ansible.builtin.stat:
+        path: /etc/systemd/system/factory-private-ssh.service
+      register: existing_service
+
+    - name: Read prior dedicated service enabled state
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, factory-private-ssh.service]
+      register: prior_service_enabled
+      changed_when: false
+      failed_when: false
+      when: existing_service.stat.exists
+
+    - name: Read prior dedicated service active state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, factory-private-ssh.service]
+      register: prior_service_active
+      changed_when: false
+      failed_when: false
+      when: existing_service.stat.exists
+
+    - name: Gather any pre-existing rollback unit state
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/systemd/system/factory-private-ssh-rollback.service
+        - /etc/systemd/system/factory-private-ssh-rollback.timer
+      register: existing_rollback_units
+
+    - name: Gather any pre-existing rollback action state
+      ansible.builtin.stat:
+        path: "{{ private_ssh_rollback }}"
+      register: existing_rollback_action
+
+    - name: Create rollback state directory
+      ansible.builtin.file:
+        path: "{{ private_ssh_state }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Check whether the original rollback snapshot already exists
+      ansible.builtin.stat:
+        path: "{{ private_ssh_state }}/sshd_config.state"
+      register: prior_snapshot
+
+    - name: Refuse to replace untracked rollback state
+      ansible.builtin.assert:
+        that:
+          - prior_snapshot.stat.exists or not (existing_rollback_units.results | selectattr('stat.exists') | list | length > 0)
+          - prior_snapshot.stat.exists or not existing_rollback_action.stat.exists
+        fail_msg: "Factory-private-ssh rollback state already exists without a saved P2-B snapshot; refusing to replace it."
+
+    - name: Check whether the role-owned nftables table is already present
+      ansible.builtin.command:
+        argv: [nft, list, table, inet, factory_private_ssh]
+      register: prior_private_table
+      changed_when: false
+      failed_when: false
+
+    - name: Reject an untracked nftables table with the reserved role name
+      ansible.builtin.assert:
+        that:
+          - prior_snapshot.stat.exists or prior_private_table.rc != 0
+        fail_msg: "The factory_private_ssh table exists without a saved P2-B rollback snapshot; refusing to replace it."
+
+    - name: Require a restorable prior dedicated service state
+      ansible.builtin.assert:
+        that:
+          - not existing_service.stat.exists or prior_service_enabled.stdout | default('') in ['enabled', 'disabled']
+          - not existing_service.stat.exists or prior_service_active.stdout | default('') in ['active', 'inactive']
+        fail_msg: "The existing factory-private-ssh service state cannot be restored safely; refusing to change access."
+
+    - name: Save prior sshd drop-in for automatic rollback
+      ansible.builtin.copy:
+        src: "{{ private_ssh_dropin }}"
+        dest: "{{ private_ssh_state }}/sshd_config"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+      when: not prior_snapshot.stat.exists and existing_dropin.stat.exists
+
+    - name: Save prior dedicated nftables file for automatic rollback
+      ansible.builtin.copy:
+        src: "{{ private_ssh_nft }}"
+        dest: "{{ private_ssh_state }}/nftables.conf"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+      when: not prior_snapshot.stat.exists and existing_nft_file.stat.exists
+
+    - name: Save prior dedicated systemd service for automatic rollback
+      ansible.builtin.copy:
+        src: /etc/systemd/system/factory-private-ssh.service
+        dest: "{{ private_ssh_state }}/service"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+      when: not prior_snapshot.stat.exists and existing_service.stat.exists
+
+    - name: Record the original dedicated file states after the snapshots are saved
+      ansible.builtin.copy:
+        content: |
+          sshd={{ 'present' if existing_dropin.stat.exists else 'absent' }}
+          nft={{ 'present' if existing_nft_file.stat.exists else 'absent' }}
+          service={{ 'present' if existing_service.stat.exists else 'absent' }}
+          service_enabled={{ prior_service_enabled.stdout | default('absent') | trim }}
+          service_active={{ prior_service_active.stdout | default('absent') | trim }}
+        dest: "{{ private_ssh_state }}/sshd_config.state"
+        owner: root
+        group: root
+        mode: '0600'
+      when: not prior_snapshot.stat.exists
+
+    - name: Install server-side automatic rollback action
+      ansible.builtin.copy:
+        src: files/factory-private-ssh-rollback
+        dest: "{{ private_ssh_rollback }}"
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Install persistent rollback service unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/factory-private-ssh-rollback.service
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Restore SSH access after an unconfirmed P2-B change
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/factory-private-ssh-rollback
+
+    - name: Install persistent rollback timer unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/factory-private-ssh-rollback.timer
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Timed rollback for an unconfirmed P2-B SSH change
+          [Timer]
+          OnActiveSec=10m
+          AccuracySec=1s
+          Unit=factory-private-ssh-rollback.service
+          [Install]
+          WantedBy=timers.target
+
+    - name: Reload systemd units before arming rollback
+      ansible.builtin.command:
+        argv: [systemctl, daemon-reload]
+      changed_when: false
+
+    - name: Clear any completed rollback units left by an earlier successful run
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, factory-private-ssh-rollback.timer, factory-private-ssh-rollback.service]
+      changed_when: false
+      failed_when: false
+
+    - name: Stop an earlier rollback timer before arming this run
+      ansible.builtin.command:
+        argv: [systemctl, stop, factory-private-ssh-rollback.timer, factory-private-ssh-rollback.service]
+      changed_when: false
+      failed_when: false
+
+    - name: Arm automatic server-side SSH rollback before access changes
+      ansible.builtin.systemd:
+        name: factory-private-ssh-rollback.timer
+        daemon_reload: true
+        enabled: true
+        state: restarted
+
+    - name: Install keys-only non-root SSH policy
+      ansible.builtin.copy:
+        content: |
+          PubkeyAuthentication yes
+          AuthenticationMethods publickey
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+        dest: "{{ private_ssh_dropin }}"
+        owner: root
+        group: root
+        mode: '0644'
+        validate: /usr/sbin/sshd -t -f %s
+      register: private_ssh_policy
+
+    - name: Read the source address of this authenticated SSH connection
+      ansible.builtin.command:
+        argv: [printenv, SSH_CONNECTION]
+      register: private_connection
+      become: false
+      changed_when: false
+      failed_when: private_connection.rc != 0 or private_connection.stdout.split() | length != 4
+      no_log: true
+
+    - name: Validate effective SSH policy for the current administrator and source address
+      ansible.builtin.command:
+        argv: [sshd, -T, -C, "user={{ ansible_user }},host=localhost,addr={{ private_connection.stdout.split()[0] }}"]
+      register: effective_sshd
+      changed_when: false
+      failed_when: >-
+        effective_sshd.rc != 0 or
+        'pubkeyauthentication yes' not in effective_sshd.stdout_lines or
+        'authenticationmethods publickey' not in effective_sshd.stdout_lines or
+        'passwordauthentication no' not in effective_sshd.stdout_lines or
+        'kbdinteractiveauthentication no' not in effective_sshd.stdout_lines or
+        'permitrootlogin no' not in effective_sshd.stdout_lines
+
+    - name: Validate effective root SSH denial for this source address
+      ansible.builtin.command:
+        argv: [sshd, -T, -C, "user=root,host=localhost,addr={{ private_connection.stdout.split()[0] }}"]
+      register: effective_root_sshd
+      changed_when: false
+      failed_when: effective_root_sshd.rc != 0 or 'permitrootlogin no' not in effective_root_sshd.stdout_lines
+
+    - name: Write dedicated additive nftables SSH restriction
+      ansible.builtin.copy:
+        content: |
+          table inet factory_private_ssh {
+            chain input {
+              type filter hook input priority -10; policy accept;
+              iifname != "tailscale0" tcp dport 22 reject with tcp reset
+            }
+          }
+        dest: "{{ private_ssh_nft }}"
+        owner: root
+        group: root
+        mode: '0600'
+        validate: /usr/sbin/nft -c -f %s
+      register: private_ssh_nft_file
+
+    - name: Check whether the dedicated nftables table is already loaded
+      ansible.builtin.command:
+        argv: [nft, list, table, inet, factory_private_ssh]
+      register: existing_private_table
+      changed_when: false
+      failed_when: false
+
+    - name: Replace only a drifted role-owned nftables table
+      ansible.builtin.command:
+        argv: [nft, delete, table, inet, factory_private_ssh]
+      when: >-
+        existing_private_table.rc == 0 and
+        (private_ssh_nft_file.changed or
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 reject with tcp reset') != 1 or
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
+         (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('accept') != 1)
+      changed_when: true
+
+    - name: Install persistent SSH restriction service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/factory-private-ssh.service
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Restrict SSH to the Tailscale interface
+          After=network-pre.target tailscaled.service
+          Before=ssh.socket ssh.service sshd.service
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/sbin/nft -f /etc/factory-private-ssh.nft
+          RemainAfterExit=yes
+          [Install]
+          WantedBy=sockets.target multi-user.target
+      register: private_ssh_service_file
+
+    - name: Apply SSH restriction and reload sshd
+      ansible.builtin.systemd:
+        name: factory-private-ssh.service
+        daemon_reload: true
+        enabled: true
+        state: >-
+          {{ 'restarted' if private_ssh_nft_file.changed or
+             existing_private_table.rc != 0 or
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('iifname != "tailscale0" tcp dport 22 reject with tcp reset') != 1 or
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('tcp dport 22') != 1 or
+             (existing_private_table.stdout | regex_replace('\\s+', ' ')).count('accept') != 1
+             else 'started' }}
+
+    - name: Check whether the SSH service is active under systemd
+      ansible.builtin.command:
+        argv: [systemctl, is-active, ssh.service]
+      register: ssh_service_active
+      changed_when: false
+      failed_when: false
+      when: private_ssh_policy.changed
+
+    - name: Reload OpenSSH when the service is active
+      ansible.builtin.systemd:
+        name: ssh.service
+        state: reloaded
+      when: private_ssh_policy.changed and ssh_service_active.rc == 0

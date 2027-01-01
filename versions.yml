@@ -12,4 +12,4 @@ tested:
 integrity:
   sha256:
     factory.example.yml: "e2ef09b92992676d8b8ea26fd455391a2da23f1b061ca4a1c3e129bdd6184b2b"
-    scripts/factory.py: "6357abe75dfd9a1fa9d7375ba8b8c0be75208b1b126e77983278e3a342642fc6"
+    scripts/factory.py: "ea1c29693788f695a5312a50a0b49d65aa776ce1d2d4b1d0aae3e15ae5253635"
