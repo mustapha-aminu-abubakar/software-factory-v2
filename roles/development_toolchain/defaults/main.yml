@@ -1,0 +1,7 @@
+---
+development_user: t3
+development_home: /home/t3
+development_node_version: 26.15.1
+development_just_version: 1.60.0
+development_mise_version: 2026.12.21
+development_docker_version: 29.10.2

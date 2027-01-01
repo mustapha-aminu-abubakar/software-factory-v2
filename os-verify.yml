@@ -61,3 +61,9 @@
           base_packages: "{{ os_required_packages }}"
           pending_security_packages: 0
           reboot_required: "{{ os_reboot_required.stat.exists }}"
+
+    - name: Verify selected development toolchains
+      ansible.builtin.import_role:
+        name: development_toolchain
+        tasks_from: verify
+      become: true

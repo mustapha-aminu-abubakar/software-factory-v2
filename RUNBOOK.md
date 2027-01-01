@@ -53,6 +53,37 @@ Add `bootstrap_ipv6_address` when the host has a public IPv6 SSH route. Only aft
 
 P2-B's controller checks and YAML tests are synthetic. They do not emulate enrollment, SSH, nftables, systemd rollback, or host recovery. Exercise the complete sequence only on the owner's disposable test guest before a live host.
 
+## P2-C development toolchain
+
+P2-C extends the existing `just configure HOST` and read-only `just verify HOST` workflow. First complete P2-B on the Ubuntu 24.04 development server, then configure its `ssh.private_address` in `factory.yml`. The shared factory inventory prefers that private address, and the existing commands run the P2-A OS preflight before `os-configure.yml`. Use one explicit development host alias for this P2-C rollout. P2-B commands and playbooks remain independent and unchanged. The configure playbook uses sudo for host packages and account setup; all development tools and Docker run as the dedicated `t3` user.
+
+The workflow creates or accepts a locked `/bin/bash` `t3` account at `/home/t3`, provided it has no sudo or docker group membership or explicit sudo policy. It creates `~/projects` only when absent; an existing directory must already belong to `t3` and must not be group or world writable. Existing project contents and authentication files are not copied, removed, or rewritten. The workflow installs Git, build prerequisites, Ansible, mise 2026.12.21, pinned Node.js LTS 26.15.1 and Just 1.60.0. PATH and the rootless Docker socket are configured for the user manager.
+
+Docker 29.10.2 uses the official CLI, Compose, Buildx and rootless-extras packages only; the `docker-ce` daemon and `containerd.io` packages are not installed. The versioned Docker static archive is verified against its published SHA-256 sidecar, and only daemon/runtime executables are copied into `/usr/local/bin`; no system daemon or socket unit comes from the archive. The workflow checks that rootful Docker units remain inactive and disabled after package installation and that `/var/run/docker.sock` remains absent. On Ubuntu 24.04, the packaged rootlesskit AppArmor profile is used for restricted user namespaces; the workflow does not disable the host user-namespace restriction. It allocates subordinate IDs only when `t3` has no existing range, enables systemd linger, and installs/enables `docker.service` in `t3`'s user manager. The user manager receives the local tool PATH and `DOCKER_HOST=unix:///run/user/UID/docker.sock`; `systemd-run --user` verification runs the toolchain health check without a login shell. `t3` is never added to the `docker` group.
+
+`just verify HOST` is read-only. It checks account lock and groups, projects ownership/privacy, user-manager PATH and Docker socket variables, exact Node and Just versions, Git, mise, Ansible, Compose and Buildx, lingering, the rootless user service, and `docker info` security options for rootless mode. It also runs the health check inside a transient non-login `systemd-run --user` unit. A successful synthetic run does not prove a real guest's package access, AppArmor behavior, rootless networking, or service persistence. Before relying on a live server, smoke-test configure followed by verify on a disposable Ubuntu 24.04 VM; run configure a second time and confirm zero changes; reboot the VM and run verify without logging in as `t3`. Then run this temporary Compose health check as `t3` on the disposable VM:
+
+```sh
+smoke_dir=$(mktemp -d)
+export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+cat >"$smoke_dir/compose.yaml" <<'EOF'
+services:
+  web:
+    image: nginx:alpine
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+EOF
+docker compose -f "$smoke_dir/compose.yaml" up -d
+docker compose -f "$smoke_dir/compose.yaml" ps
+docker compose -f "$smoke_dir/compose.yaml" down --volumes --remove-orphans
+rm -rf "$smoke_dir"
+```
+
+Keep synthetic fixtures and test guest state separate from real projects and credentials.
+
 The older two-host `site.yml` workflow remains available as `just legacy-configure`; its matching checks remain `just legacy-verify`. Its common `os_packages` role receives the unchanged legacy package set (`curl`, `ca-certificates`, `git`, `unzip`, `acl`) and the same apt cache settings. The legacy workflow retains its existing T3, Tailscale and Coolify behavior and is outside P2-A.
 
 ## Prepare
