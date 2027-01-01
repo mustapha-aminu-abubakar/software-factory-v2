@@ -14,7 +14,7 @@ Extend the existing `just configure HOST` and read-only `just verify HOST` workf
 
 Create or accept a locked `t3` account with no sudo policy and no sudo or docker group membership. Create `~/projects` only when absent, and refuse unsafe existing ownership or permissions. Install user tools under that account, pin Node LTS, Just, and mise, and configure systemd linger plus user-manager PATH.
 
-Run Docker rootless. Install its CLI and rootless extras with the official repository, but do not install the rootful daemon package or its units. Download the repository-authenticated engine and containerd packages and extract only required executables. Use Ubuntu's packaged rootlesskit AppArmor policy without weakening the host user-namespace restriction. Preserve existing subordinate-ID ranges; allocate a new non-overlapping 65,536-ID range only when needed.
+Run Docker rootless. Install its CLI and rootless extras with the official repository, but do not install the rootful daemon package or its units. Download the version-pinned static engine archive, verify its published SHA-256 sidecar, and copy only required executables. Use Ubuntu's packaged rootlesskit AppArmor policy without weakening the host user-namespace restriction. Preserve existing subordinate-ID ranges; allocate a new non-overlapping 65,536-ID range only when needed. Configure both persistent `environment.d` and the running user manager with the local tool PATH and per-user Docker socket, then verify health in a transient non-login `systemd-run --user` unit.
 
 ## Consequences
 

@@ -89,6 +89,9 @@
     - '''PATH='' in dev_user_environment.stdout'
     - '''/home/t3/.local/bin'' in dev_user_environment.stdout'
     - '''/home/t3/.local/share/mise/shims'' in dev_user_environment.stdout'
+    - >-
+      ('DOCKER_HOST=unix:///run/user/' ~ dev_t3_passwd.stdout.split(':')[2] ~ '/docker.sock')
+      in dev_user_environment.stdout
 - name: Require managed PATH entries in t3's login profile
   ansible.builtin.command:
     argv:
@@ -179,3 +182,21 @@
   changed_when: false
   failed_when: dev_rootless_unit.results | selectattr('rc', 'ne', 0) | list | length
     > 0
+- name: Verify tools and rootless Docker from a non-login systemd-run user unit
+  ansible.builtin.command:
+    argv:
+    - systemd-run
+    - --user
+    - --wait
+    - --pipe
+    - --collect
+    - --unit=factory-p2c-nonlogin-health
+    - /home/t3/.local/bin/factory-toolchain-health
+  become_user: t3
+  environment:
+    HOME: /home/t3
+    XDG_RUNTIME_DIR: /run/user/{{ dev_t3_passwd.stdout.split(':')[2] }}
+    DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/{{ dev_t3_passwd.stdout.split(':')[2] }}/bus
+  register: dev_systemd_run_health
+  changed_when: false
+  failed_when: dev_systemd_run_health.rc != 0

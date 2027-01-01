@@ -44,7 +44,7 @@ class DevelopmentToolchainTests(unittest.TestCase):
         self.assertLess(names.index("Refuse to repurpose an existing projects directory"),
                         names.index("Install host build prerequisites and user-namespace helpers"))
 
-    def test_configure_uses_rootless_only_docker_packages_and_checks_existing_host_state(self):
+    def test_configure_uses_rootless_only_packages_verified_static_binaries_and_unit_checks(self):
         tasks = tasks_from("roles/development_toolchain/tasks/main.yml")
         names = [task["name"] for task in tasks]
         package_check = next(task for task in tasks if task["name"] == "Refuse existing Ubuntu or Docker CE rootful daemon packages")
@@ -56,11 +56,24 @@ class DevelopmentToolchainTests(unittest.TestCase):
                          {"docker-ce-cli", "docker-buildx-plugin", "docker-compose-plugin", "docker-ce-rootless-extras"})
         self.assertLess(names.index("Check that no rootful Docker service or socket is active or enabled"),
                         names.index("Install Docker CLI and rootless extras without the privileged daemon package"))
-        self.assertIn("Download the Docker engine package without installing it", names)
-        self.assertIn("Install only the daemon executable needed by rootless mode", names)
-        self.assertIn("Install only the container runtime executables needed by rootless mode", names)
+        self.assertLess(names.index("Install Docker CLI and rootless extras without the privileged daemon package"),
+                        names.index("Recheck rootful Docker units after CLI and rootless package installation"))
+        static_archive = next(task for task in tasks if task["name"] == "Download the pinned Docker static archive and verify its published SHA-256")
+        self.assertIn("docker-{{ development_docker_version }}.tgz", static_archive["ansible.builtin.get_url"]["url"])
+        self.assertIn(".tgz.sha256", static_archive["ansible.builtin.get_url"]["checksum"])
+        binary_install = next(task for task in tasks if task["name"] == "Install Docker and containerd executables needed by rootless mode")
+        self.assertEqual(binary_install["loop"], ["dockerd", "containerd", "containerd-shim-runc-v2", "ctr",
+                                                  "runc", "docker-proxy", "docker-init"])
+        self.assertNotIn("Download the Docker engine package without installing it", names)
         self.assertNotIn("Install Docker Engine", names)
         self.assertIn("apparmor", next(task for task in tasks if task["name"] == "Install host build prerequisites and user-namespace helpers")["ansible.builtin.apt"]["name"])
+
+    def test_factory_azure_versions_are_pinned(self):
+        defaults = tasks_from("roles/development_toolchain/defaults/main.yml")
+        self.assertEqual(defaults["development_node_version"], "26.15.1")
+        self.assertEqual(defaults["development_just_version"], "1.60.0")
+        self.assertEqual(defaults["development_mise_version"], "2026.12.21")
+        self.assertEqual(defaults["development_docker_version"], "29.10.2")
 
     def test_verify_is_read_only_and_checks_rootless_health_linger_and_path(self):
         tasks = tasks_from("roles/development_toolchain/tasks/verify.yml")
@@ -70,7 +83,8 @@ class DevelopmentToolchainTests(unittest.TestCase):
             self.assertNotIn(write_module, modules)
         text = str(tasks)
         for expected in ("factory-toolchain-health", "Linger", "rootless", "docker.service",
-                         "socket", "/var/run/docker.sock", "passwd", "sudo"):
+                         "socket", "/var/run/docker.sock", "passwd", "sudo", "systemd-run",
+                         "DOCKER_HOST=unix:///run/user/"):
             self.assertIn(expected, text)
 
     def test_all_p2c_command_tasks_use_argument_vectors(self):

@@ -188,62 +188,61 @@
     state: present
     policy_rc_d: 101
 
-- name: Create a temporary directory for the signed Docker engine package
+- name: Recheck rootful Docker units after CLI and rootless package installation
+  ansible.builtin.command:
+    argv: [systemctl, "is-{{ item.state }}", "docker.{{ item.unit }}"]
+  loop:
+    - {unit: service, state: active}
+    - {unit: service, state: enabled}
+    - {unit: socket, state: active}
+    - {unit: socket, state: enabled}
+  register: dev_rootful_units_after_packages
+  changed_when: false
+  failed_when: false
+
+- name: Confirm package installation did not start or enable rootful Docker
+  ansible.builtin.assert:
+    that:
+      - dev_rootful_units_after_packages.results | selectattr('rc', 'equalto', 0) | list | length == 0
+    fail_msg: "A rootful Docker unit became active or enabled during package installation."
+
+- name: Confirm package installation did not create a privileged Docker socket
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: dev_rootful_socket_after_packages
+
+- name: Require no privileged Docker socket after package installation
+  ansible.builtin.assert:
+    that:
+      - not dev_rootful_socket_after_packages.stat.exists
+
+- name: Select the Docker static archive architecture
+  ansible.builtin.set_fact:
+    dev_docker_arch: "{{ 'x86_64' if ansible_facts['architecture'] == 'x86_64' else 'aarch64' }}"
+
+- name: Create a temporary directory for verified Docker static binaries
   ansible.builtin.tempfile:
     state: directory
-    prefix: factory-docker-engine-
+    prefix: factory-p2c-docker-static-
   register: dev_docker_extract
   changed_when: false
 
-- name: Download the Docker engine package without installing it
-  ansible.builtin.command:
-    argv: [apt-get, download, docker-ce]
-    chdir: "{{ dev_docker_extract.path }}"
-  changed_when: false
+- name: Download the pinned Docker static archive and verify its published SHA-256
+  ansible.builtin.get_url:
+    url: "https://download.docker.com/linux/static/stable/{{ dev_docker_arch }}/docker-{{ development_docker_version }}.tgz"
+    dest: "{{ dev_docker_extract.path }}/docker-{{ development_docker_version }}.tgz"
+    checksum: "sha256:https://download.docker.com/linux/static/stable/{{ dev_docker_arch }}/docker-{{ development_docker_version }}.tgz.sha256"
+    mode: '0600'
 
-- name: Locate the downloaded Docker engine package
-  ansible.builtin.command:
-    argv: [find, "{{ dev_docker_extract.path }}", -maxdepth, '1', -type, f, -name, 'docker-ce_*.deb', -print, -quit]
-  register: dev_docker_package
-  changed_when: false
-  failed_when: dev_docker_package.rc != 0 or dev_docker_package.stdout | trim == ''
-
-- name: Download the containerd runtime package without installing it
-  ansible.builtin.command:
-    argv: [apt-get, download, containerd.io]
-    chdir: "{{ dev_docker_extract.path }}"
-  changed_when: false
-
-- name: Locate the downloaded containerd runtime package
-  ansible.builtin.command:
-    argv: [find, "{{ dev_docker_extract.path }}", -maxdepth, '1', -type, f, -name, 'containerd.io_*.deb', -print, -quit]
-  register: dev_containerd_package
-  changed_when: false
-  failed_when: dev_containerd_package.rc != 0 or dev_containerd_package.stdout | trim == ''
-
-- name: Extract the signed Docker package contents into a temporary directory
-  ansible.builtin.command:
-    argv: [dpkg-deb, --extract, "{{ dev_docker_package.stdout | trim }}", "{{ dev_docker_extract.path }}/unpacked"]
-  changed_when: false
-
-- name: Extract the signed containerd package contents into a temporary directory
-  ansible.builtin.command:
-    argv: [dpkg-deb, --extract, "{{ dev_containerd_package.stdout | trim }}", "{{ dev_docker_extract.path }}/containerd"]
-  changed_when: false
-
-- name: Install only the daemon executable needed by rootless mode
-  ansible.builtin.copy:
-    src: "{{ dev_docker_extract.path }}/unpacked/usr/bin/dockerd"
-    dest: /usr/local/bin/dockerd
+- name: Extract only Docker and containerd runtime executables
+  ansible.builtin.unarchive:
+    src: "{{ dev_docker_extract.path }}/docker-{{ development_docker_version }}.tgz"
+    dest: "{{ dev_docker_extract.path }}"
     remote_src: true
-    force: false
-    owner: root
-    group: root
-    mode: '0755'
 
-- name: Install only the container runtime executables needed by rootless mode
+- name: Install Docker and containerd executables needed by rootless mode
   ansible.builtin.copy:
-    src: "{{ dev_docker_extract.path }}/containerd/usr/bin/{{ item }}"
+    src: "{{ dev_docker_extract.path }}/docker/{{ item }}"
     dest: "/usr/local/bin/{{ item }}"
     remote_src: true
     force: false
@@ -251,11 +250,13 @@
     group: root
     mode: '0755'
   loop:
+    - dockerd
     - containerd
-    - containerd-shim
     - containerd-shim-runc-v2
     - ctr
     - runc
+    - docker-proxy
+    - docker-init
 
 - name: Remove the temporary Docker package files
   ansible.builtin.file:
@@ -446,6 +447,8 @@
       - >-
         not dev_path_file.stat.exists or
         ('PATH=' ~ development_home ~ '/.local/bin:' ~ development_home ~ '/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin')
+        in (dev_path_content.content | b64decode) and
+        ('DOCKER_HOST=unix:///run/user/' ~ dev_uid.stdout | trim ~ '/docker.sock')
         in (dev_path_content.content | b64decode)
     fail_msg: "The existing P2-C PATH file differs; reconcile it manually before configure."
 
@@ -455,7 +458,9 @@
     owner: "{{ development_user }}"
     group: "{{ development_user }}"
     mode: '0644'
-    content: "PATH={{ development_home }}/.local/bin:{{ development_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin\n"
+    content: |
+      PATH={{ development_home }}/.local/bin:{{ development_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+      DOCKER_HOST=unix:///run/user/{{ dev_uid.stdout | trim }}/docker.sock
   when: not dev_path_file.stat.exists
 
 - name: Inspect t3's existing login profile without changing it
@@ -601,6 +606,7 @@
       - --user
       - set-environment
       - "PATH={{ development_home }}/.local/bin:{{ development_home }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
+      - "DOCKER_HOST=unix:///run/user/{{ dev_uid.stdout | trim }}/docker.sock"
   become_user: "{{ development_user }}"
   environment:
     HOME: "{{ development_home }}"
