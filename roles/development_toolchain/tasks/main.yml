@@ -1,14 +1,13 @@
 ---
-- name: Require one Ubuntu 24.04 development host and a non-root administrator
+- name: Require selected Ubuntu 24.04 development hosts and a non-root administrator
   ansible.builtin.assert:
     that:
-      - ansible_play_hosts_all | length == 1
       - factory_role == 'development'
       - ansible_facts['distribution'] == 'Ubuntu'
       - ansible_facts['distribution_version'] == '24.04'
       - ansible_user is defined
       - ansible_user != 'root'
-    fail_msg: "P2-C supports one Ubuntu 24.04 development server reached by a non-root administrator."
+    fail_msg: "P2-C supports selected Ubuntu 24.04 development servers reached by non-root administrators."
 
 - name: Check that no rootful Docker service or socket is active or enabled
   ansible.builtin.command:

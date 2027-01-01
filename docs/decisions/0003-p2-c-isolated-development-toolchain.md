@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for the opt-in P2-C implementation.
+Accepted for the P2-C implementation.
 
 ## Context
 
@@ -10,7 +10,7 @@ P2-A remains the general OS configure and verify path. P2-B owns the one-host tr
 
 ## Decision
 
-Expose P2-C as separate `dev-configure HOST` and read-only `dev-verify HOST` commands. Require one development host, successful P2-A preflight over the configured private route, successful P2-B verification, and observed TCP refusal on every configured bootstrap route before P2-C work begins. Do not modify P2-A or P2-B commands or roles.
+Extend the existing `just configure HOST` and read-only `just verify HOST` workflows through `os-configure.yml` and `os-verify.yml`. The existing runner must pass its P2-A preflight first, and its normal inventory route selection uses `ssh.private_address` when configured. Complete P2-B separately before using P2-C. Do not change the `private-*` commands, playbooks, or roles.
 
 Create or accept a locked `t3` account with no sudo policy and no sudo or docker group membership. Create `~/projects` only when absent, and refuse unsafe existing ownership or permissions. Install user tools under that account, pin Node LTS, Just, and mise, and configure systemd linger plus user-manager PATH.
 
