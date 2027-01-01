@@ -53,6 +53,36 @@ Add `bootstrap_ipv6_address` when the host has a public IPv6 SSH route. Only aft
 
 P2-B's controller checks and YAML tests are synthetic. They do not emulate enrollment, SSH, nftables, systemd rollback, or host recovery. Exercise the complete sequence only on the owner's disposable test guest before a live host.
 
+## P2-C development toolchain (explicit one-host opt-in)
+
+P2-C is a separate follow-on to completed P2-B access hardening. It does not change `just configure`, `just verify`, or any P2-B command. Use `just dev-configure HOST` and `just dev-verify HOST` only for one existing Ubuntu 24.04 development server with its pinned host key, configured Tailscale address, successful OS preflight, and verified P2-B SSH policy plus bootstrap TCP refusal. Both commands stop before P2-C changes if any access or preflight check fails. The configure playbook uses sudo for host packages and account setup; all development tools and Docker run as the dedicated `t3` user.
+
+The workflow creates or accepts a locked `/bin/bash` `t3` account at `/home/t3`, provided it has no sudo or docker group membership or explicit sudo policy. It creates `~/projects` only when absent; an existing directory must already belong to `t3` and must not be group or world writable. Existing project contents and authentication files are not copied, removed, or rewritten. The workflow installs Git, build prerequisites, Ansible, mise 2026.12.23, pinned Node.js LTS 26.15.1 and Just 1.60.0. PATH is set for login shells and the lingering user systemd manager.
+
+Docker uses the official CLI, Compose, Buildx and rootless-extras packages only; the privileged daemon package is excluded. The signed Docker engine and containerd packages are downloaded and only their executable files are extracted, so their system daemon/socket units and package maintainer scripts are not installed or run. Existing rootful Docker packages, active/enabled rootful units, or `/var/run/docker.sock` cause a refusal. On Ubuntu 24.04, the packaged rootlesskit AppArmor profile is used for restricted user namespaces; the workflow does not disable the host user-namespace restriction. It allocates subordinate IDs only when `t3` has no existing range, enables systemd linger, and installs/enables `docker.service` in `t3`'s user manager. The Docker socket is the per-user socket under `/run/user/UID`; `t3` is never added to the `docker` group.
+
+`dev-verify` is read-only. It checks account lock and groups, projects ownership/privacy, noninteractive PATH, exact Node and Just versions, Git, mise, Ansible, Compose and Buildx, lingering, the rootless user service, and `docker info` security options for rootless mode. A successful synthetic run does not prove a real guest's package access, AppArmor behavior, rootless networking, or service persistence. Before a live server, smoke-test configure followed by verify on a disposable Ubuntu 24.04 VM; run configure a second time and confirm zero changes; reboot the VM and run verify without logging in as `t3`. Then run this temporary Compose health check as `t3` on the disposable VM:
+
+```sh
+smoke_dir=$(mktemp -d)
+cat >"$smoke_dir/compose.yaml" <<'EOF'
+services:
+  web:
+    image: nginx:alpine
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+EOF
+docker compose -f "$smoke_dir/compose.yaml" up -d
+docker compose -f "$smoke_dir/compose.yaml" ps
+docker compose -f "$smoke_dir/compose.yaml" down --volumes --remove-orphans
+rm -rf "$smoke_dir"
+```
+
+Keep synthetic fixtures and test guest state separate from real projects and credentials.
+
 The older two-host `site.yml` workflow remains available as `just legacy-configure`; its matching checks remain `just legacy-verify`. Its common `os_packages` role receives the unchanged legacy package set (`curl`, `ca-certificates`, `git`, `unzip`, `acl`) and the same apt cache settings. The legacy workflow retains its existing T3, Tailscale and Coolify behavior and is outside P2-A.
 
 ## Prepare

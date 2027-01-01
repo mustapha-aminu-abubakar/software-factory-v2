@@ -17,6 +17,8 @@ check:
     ansible-playbook -i hosts.example.ini private-access-configure.yml --syntax-check
     ansible-playbook -i hosts.example.ini private-access-verify.yml --syntax-check
     ansible-playbook -i hosts.example.ini private-access-disarm.yml --syntax-check
+    ansible-playbook -i hosts.example.ini development-toolchain-configure.yml --syntax-check
+    ansible-playbook -i hosts.example.ini development-toolchain-verify.yml --syntax-check
     {{tf}} fmt -check
     {{tf}} validate
     {{tf}} test
@@ -58,6 +60,12 @@ private-configure host:
 
 private-verify host:
     python3 scripts/private_access.py verify {{quote(host)}}
+
+dev-configure host:
+    python3 scripts/development_toolchain.py configure {{quote(host)}}
+
+dev-verify host:
+    python3 scripts/development_toolchain.py verify {{quote(host)}}
 
 legacy-configure:
     ansible-playbook -i hosts.ini site.yml
